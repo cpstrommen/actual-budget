@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { patchFetchForSqlJS } from '#mocks/util';
 import * as ledgerDb from '#server/db';
+import * as sheet from '#server/sheet';
 
 import {
   closeDatabase,
@@ -86,6 +87,45 @@ describe('Web sqlite', () => {
     } finally {
       ledgerDb.setDatabase(null);
       closeDatabase(database);
+    }
+  });
+
+  it('keeps cached monthly budget values writable after recovery exports', async () => {
+    const database = await openDatabase();
+    ledgerDb.setDatabase(database);
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      execQuery(
+        database,
+        `
+        CREATE TABLE preferences (id TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE categories (id TEXT PRIMARY KEY, tombstone INTEGER);
+        CREATE TABLE zero_budgets (id TEXT PRIMARY KEY, month INTEGER, category TEXT, amount INTEGER);
+        CREATE TABLE zero_budget_months (id INTEGER PRIMARY KEY, buffered INTEGER);
+        CREATE TABLE kvcache (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE kvcache_key (id INTEGER PRIMARY KEY, key REAL);
+      `,
+      );
+      await sheet.loadSpreadsheet(ledgerDb);
+      const name = 'budget202701!budget-annual-category';
+      for (let index = 1; index <= 3; index++) {
+        sheet.get().set(name, index * 10000);
+        sheet.get().saveCachedCells([name]);
+        expect(
+          runQuery(
+            database,
+            'SELECT value FROM kvcache WHERE key=?',
+            [name],
+            true,
+          ),
+        ).toEqual([{ value: String(index * 10000) }]);
+        await exportDatabase(database);
+      }
+    } finally {
+      sheet.unloadSpreadsheet();
+      ledgerDb.setDatabase(null);
+      closeDatabase(database);
+      vi.unstubAllEnvs();
     }
   });
 

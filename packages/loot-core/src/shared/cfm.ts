@@ -5,6 +5,7 @@ import type {
   CfmAnnualPlan,
   CfmAnnualPlanPerformance,
   CfmAsset,
+  CfmAssetAccountValue,
   CfmAssetPolicy,
   CfmAssetSourceAverage,
   CfmAssetSourceInput,
@@ -908,6 +909,34 @@ function annualAllocations(plan: CfmAnnualPlan): {
 export function allocateAnnualPlan(plan: CfmAnnualPlan): number[] {
   const { regular, dated } = annualAllocations(plan);
   return regular.map((value, index) => sum([value, dated[index] ?? 0]));
+}
+
+export function getAnnualPlanTotals(plans: CfmAnnualPlan[]) {
+  plans.forEach(validateCfmAnnualPlan);
+  const annual = sum(plans.map(plan => plan.amount));
+  return { annual, averageMonthly: roundAmount(annual / 12) };
+}
+
+/** Substitute current modeled values once, including in sidebar subtotals. */
+export function getAssetDisplayBalance(
+  values: CfmAssetAccountValue[],
+  ledgerBalance: number | null,
+  scope: { accountId?: string; offbudget?: boolean; groupId?: string } = {},
+): number | null {
+  if (scope.accountId) {
+    return (
+      values.find(item => item.accountId === scope.accountId)?.value ??
+      ledgerBalance
+    );
+  }
+  if (scope.offbudget === false || ledgerBalance === null) return ledgerBalance;
+  const selected = values.filter(
+    item => !scope.groupId || item.groupId === scope.groupId,
+  );
+  return sum([
+    ledgerBalance,
+    ...selected.map(item => item.value - item.ledgerBalance),
+  ]);
 }
 
 export function getAnnualPlanPerformance(

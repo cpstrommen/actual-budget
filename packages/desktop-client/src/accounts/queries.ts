@@ -8,6 +8,7 @@ function selectActive(accounts: AccountEntity[]) {
 
 export const accountQueries = {
   all: () => ['accounts'],
+  assetValues: () => [...accountQueries.all(), 'asset-values'],
   lists: () => [...accountQueries.all(), 'lists'],
   list: () =>
     queryOptions<AccountEntity[]>({

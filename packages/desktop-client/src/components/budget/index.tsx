@@ -1,6 +1,7 @@
 // @ts-strict-ignore
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { styles } from '@actual-app/components/styles';
 import { View } from '@actual-app/components/view';
@@ -46,7 +47,15 @@ export function Budget() {
     'budget.summaryCollapsed',
   );
   const [startMonthPref, setStartMonthPref] = useLocalPref('budget.startMonth');
-  const startMonth = startMonthPref || currentMonth;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedMonth = searchParams.get('month');
+  const linkedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth ?? '')
+    ? requestedMonth
+    : null;
+  const startMonth = linkedMonth || startMonthPref || currentMonth;
+  useEffect(() => {
+    if (linkedMonth) setStartMonthPref(linkedMonth);
+  }, [linkedMonth, setStartMonthPref]);
   const { data: loadedBounds } = useQuery(budgetBoundsQueries.bounds());
   const bounds = loadedBounds ?? {
     start: startMonth,
@@ -84,6 +93,15 @@ export function Budget() {
 
   const onMonthSelect = async (month, numDisplayed) => {
     setStartMonthPref(month);
+    if (searchParams.has('month')) {
+      setSearchParams(
+        previous => {
+          previous.delete('month');
+          return previous;
+        },
+        { replace: true },
+      );
+    }
 
     const warmingMonth = month;
 

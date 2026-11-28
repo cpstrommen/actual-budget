@@ -31,13 +31,15 @@ export function get(): Spreadsheet {
 const cacheInsertStatements = new WeakMap();
 
 async function updateSpreadsheetCache(rawDb, names: string[]) {
-  let insert = cacheInsertStatements.get(rawDb);
+  const generation = sqlite.getDatabaseGeneration(rawDb);
+  const cached = cacheInsertStatements.get(rawDb);
+  let insert = cached?.generation === generation ? cached.statement : undefined;
   if (!insert) {
     insert = sqlite.prepare(
       rawDb,
       'INSERT OR REPLACE INTO kvcache (key, value) VALUES (?, ?)',
     );
-    cacheInsertStatements.set(rawDb, insert);
+    cacheInsertStatements.set(rawDb, { generation, statement: insert });
   }
 
   sqlite.transaction(rawDb, () => {

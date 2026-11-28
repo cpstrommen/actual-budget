@@ -114,6 +114,16 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
 
       const tables = event.tables;
 
+      if (
+        tables.some(table =>
+          ['notes', 'accounts', 'transactions'].includes(table),
+        )
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: accountQueries.assetValues(),
+        });
+      }
+
       if (tables.includes('prefs')) {
         void store.dispatch(loadPrefs());
       }

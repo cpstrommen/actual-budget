@@ -161,6 +161,13 @@ export type CfmAsset = {
   linkedDebtAccountId?: string;
 };
 
+export type CfmAssetAccountValue = {
+  accountId: string;
+  groupId?: string | null;
+  value: number;
+  ledgerBalance: number;
+};
+
 export type CfmObligation = {
   accountId: string;
   direction: 'receivable' | 'payable';

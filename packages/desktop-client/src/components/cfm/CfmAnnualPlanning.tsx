@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@actual-app/components/button';
 import {
   getAnnualPlanPerformance,
+  getAnnualPlanTotals,
   getCfmRecords,
   validateCfmRecord,
 } from '@actual-app/core/shared/cfm';
@@ -66,6 +67,7 @@ export function CfmAnnualPlanning({
   const plans = state.records
     .filter(isAnnualPlan)
     .filter(record => record.data.year === Number(year));
+  const totals = getAnnualPlanTotals(plans.map(record => record.data));
   const options = [
     ...new Set([
       ...Array.from(
@@ -156,8 +158,15 @@ export function CfmAnnualPlanning({
           <Trans>
             Annual budgets use the same categories as your monthly budget.
           </Trans>{' '}
-          <Link variant="internal" to="/budget">
+          <Link variant="internal" to={`/budget?month=${year}-01`}>
             <Trans>Manage budget categories</Trans>
+          </Link>
+          {' · '}
+          <Link
+            variant="internal"
+            to={`/budget?month=${year}-${asOf.startsWith(year) ? asOf.slice(5, 7) : '01'}`}
+          >
+            <Trans>View monthly budget for this year</Trans>
           </Link>
         </p>
         <div style={gridStyle}>
@@ -287,9 +296,26 @@ export function CfmAnnualPlanning({
                     <summary>
                       <Trans>Monthly funding preview</Trans>
                     </summary>
-                    <p>
-                      {performance.monthlyAmounts.map(moneyInput).join(' · ')}
-                    </p>
+                    <DataTable headers={[t('Month'), t('Planned amount')]}>
+                      {performance.monthlyAmounts.map((amount, index) => {
+                        const month = `${year}-${String(index + 1).padStart(2, '0')}`;
+                        return (
+                          <tr key={month}>
+                            <Cell>
+                              <Link
+                                variant="internal"
+                                to={`/budget?month=${month}`}
+                              >
+                                {month}
+                              </Link>
+                            </Cell>
+                            <Cell right>
+                              <Money amount={amount} />
+                            </Cell>
+                          </tr>
+                        );
+                      })}
+                    </DataTable>
                   </details>
                   <Action
                     disabled={busy}
@@ -303,7 +329,30 @@ export function CfmAnnualPlanning({
               </tr>
             );
           })}
+          <tr data-testid="annual-plan-total">
+            <Cell>
+              <strong>
+                <Trans>Total annual plan</Trans>
+              </strong>
+            </Cell>
+            <Cell />
+            <Cell />
+            <Cell right>
+              <strong>
+                <Money amount={totals.annual} />
+              </strong>
+            </Cell>
+            <Cell />
+            <Cell />
+            <Cell />
+            <Cell />
+            <Cell />
+          </tr>
         </DataTable>
+        <p data-testid="annual-plan-monthly-average">
+          <Trans>Average monthly plan:</Trans>{' '}
+          <Money amount={totals.averageMonthly} />
+        </p>
         <p>
           <Button
             variant="primary"

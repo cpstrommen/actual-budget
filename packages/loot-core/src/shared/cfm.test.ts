@@ -19,6 +19,8 @@ import {
   getAccountBalances,
   getAnnualPlanPerformance,
   getAnnualPlanSeries,
+  getAnnualPlanTotals,
+  getAssetDisplayBalance,
   getAssetSourceAverage,
   getAssetValuation,
   getCfmRecords,
@@ -836,4 +838,48 @@ it('annual chart uses cumulative expectations, refunds and split children, and o
   expect(
     getAnnualPlanSeries([annual], [], 2026, '2027-01-01', 'other')[11],
   ).toMatchObject({ expected: 0, actual: 0 });
+});
+
+it('totals annual plans before rounding the average month to minor units', () => {
+  expect(getAnnualPlanTotals([])).toEqual({ annual: 0, averageMonthly: 0 });
+  expect(
+    getAnnualPlanTotals([
+      annual,
+      { ...annual, categoryId: 'insurance', amount: 120007 },
+    ]),
+  ).toEqual({ annual: 240007, averageMonthly: 20001 });
+});
+
+it('substitutes modeled asset values once in account, group and overall totals', () => {
+  const values = [
+    {
+      accountId: 'car',
+      groupId: 'vehicles',
+      value: 60000,
+      ledgerBalance: 120000,
+    },
+    {
+      accountId: 'equipment',
+      groupId: 'office',
+      value: 10000,
+      ledgerBalance: 20000,
+    },
+  ];
+  expect(getAssetDisplayBalance(values, 120000, { accountId: 'car' })).toBe(
+    60000,
+  );
+  expect(getAssetDisplayBalance(values, 160000, { groupId: 'vehicles' })).toBe(
+    100000,
+  );
+  expect(getAssetDisplayBalance(values, 200000)).toBe(130000);
+  expect(getAssetDisplayBalance(values, 50000, { offbudget: false })).toBe(
+    50000,
+  );
+  expect(getAssetDisplayBalance(values, 50000, { accountId: 'cash' })).toBe(
+    50000,
+  );
+  expect(getAssetDisplayBalance(values, null)).toBeNull();
+  expect(
+    getAssetDisplayBalance([{ ...values[0], ledgerBalance: 60000 }], 200000),
+  ).toBe(200000);
 });

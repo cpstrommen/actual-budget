@@ -23,6 +23,7 @@ import {
   createAccount,
   createAsset,
   ensureObligationAccount,
+  getAssetAccountValues,
   getState,
   postAdjustment,
   saveAnnualPlan,
@@ -1344,3 +1345,100 @@ test('dated annual expense notes survive revision, compatibility export and nati
     sqlite.closeDatabase(backup);
   }
 });
+
+test('current asset account values follow depreciation without rewriting dated ledger history', async () => {
+  const { accountId } = await createAsset({
+    name: 'Office equipment',
+    kind: 'asset',
+    initialBalance: 120000,
+    date: '2026-01-01',
+    currency: 'USD',
+    requestId: 'display-equipment',
+    policy: {
+      method: 'straight-line',
+      effectiveDate: '2026-01-01',
+      usefulLifeMonths: 12,
+      residualValue: 0,
+      postingFrequency: 'monthly',
+    },
+  });
+  const before = (await getState()).transactions;
+  expect((await getAssetAccountValues({ asOf: '2026-07-01' })).values).toEqual([
+    { accountId, groupId: null, value: 60000, ledgerBalance: 120000 },
+  ]);
+  const asset = getCfmRecords((await getState()).records, 'asset')[0]!;
+  await valueAssetAccount({
+    assetId: asset.id,
+    date: '2026-07-01',
+    value: 60000,
+    modeled: true,
+    requestId: 'display-post-july',
+  });
+  expect(
+    (await getAssetAccountValues({ asOf: '2026-08-01' })).values[0],
+  ).toMatchObject({ value: 50000, ledgerBalance: 60000 });
+  expect(
+    getAccountBalances((await getState()).transactions, '2026-01-01')[
+      accountId
+    ],
+  ).toBe(120000);
+  expect(
+    (await getAssetAccountValues({ asOf: '2026-07-01' })).values[0]?.value,
+  ).toBe(60000);
+  expect(before).toHaveLength(1);
+});
+
+test.each(['envelope', 'tracking'])(
+  'annual allocations and revisions fund the active monthly budget (%s)',
+  async budgetType => {
+    db.runQuery("INSERT INTO preferences (id,value) VALUES ('budgetType',?)", [
+      budgetType,
+    ]);
+    const table =
+      budgetType === 'tracking' ? 'reflect_budgets' : 'zero_budgets';
+    const monthlyAmounts = Array.from({ length: 12 }, (_, i) => (i + 1) * 1000);
+    const input = {
+      record: {
+        id: 'fund-months',
+        kind: 'annual-plan' as const,
+        updatedAt: new Date().toISOString(),
+        data: {
+          year: 2027,
+          categoryId: 'tickets',
+          amount: 78500,
+          currency: 'USD',
+          revision: 1,
+          allocationMethod: 'monthly' as const,
+          monthlyAmounts,
+          datedAmounts: [{ date: '2027-07-20', amount: 500 }],
+        },
+      },
+      requestId: 'fund-months-save',
+    };
+    const saved = await saveAnnualPlan(input);
+    const rows = () =>
+      db.all<{ month: number; amount: number }>(
+        'SELECT month,amount FROM ' +
+          table +
+          ' WHERE category=? ORDER BY month',
+        ['tickets'],
+      );
+    expect((await rows()).map(row => row.amount)).toEqual(
+      monthlyAmounts.map((v, i) => v + (i === 6 ? 500 : 0)),
+    );
+    const plan = getCfmRecords([saved], 'annual-plan')[0]!;
+    const revised = monthlyAmounts.map((v, i) => v + (i === 0 ? 100 : 0));
+    await withUndo(() =>
+      saveAnnualPlan({
+        record: {
+          ...plan,
+          data: { ...plan.data, amount: 78600, monthlyAmounts: revised },
+        },
+        requestId: 'fund-months-revise',
+      }),
+    );
+    expect((await rows())[0]).toEqual({ month: 202701, amount: 1100 });
+    await undo();
+    expect((await rows())[0]).toEqual({ month: 202701, amount: 1000 });
+  },
+);

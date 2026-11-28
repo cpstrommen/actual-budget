@@ -38,6 +38,8 @@ In **Planning → Annual budget**, choose a year from the dropdown or use the ad
 
 Expense actuals include refunds, exclude transfers, and count splits once. Positive expense variance means over plan. Choose prorated or full-current-month expectation. Next-year copies are independent. Report snapshots retain the revision and materialized figures used.
 
+The bottom of the table shows the total annual plan for the selected year and its average monthly amount (annual total divided by twelve, rounded to the nearest minor currency unit). Open **Monthly funding preview** to see the twelve scheduled amounts; each month links directly to that month in the monthly budget, including a different year. **View monthly budget for this year** opens the selected plan year.
+
 Saving a plan or revision automatically replaces that category's twelve monthly budget amounts for the plan year. Open **Monthly funding preview** to review the allocation. The plan, revision history, and monthly amounts support Undo together. Existing plans are applied when next saved or revised; opening the page alone does not rewrite budgets. Deleting a plan retains its last monthly funding amounts.
 
 The category selector includes **Add a new category for this year**. Choose an expense group and enter a name. It creates a real budget/transaction category visible in that year's budget tables. It remains available in the ledger and historical reports; copying its plan explicitly to another year also makes it available in that year. Revision and last-revised columns include a **View revision history** popup with previous annual and monthly allocations.
@@ -47,6 +49,8 @@ The category selector includes **Add a new category for this year**. Choose an e
 ## Assets
 
 In **Balances → Assets**, use **+** beside **Assets and valuations** to open the asset dialog. Choose **Create an off-budget tracking account**, or select an existing manual tracking account with no asset policy. Enter the asset name, account name, acquisition date/value, and the complete valuation policy before saving. Supported methods include manual observations, source averages, straight-line depreciation/amortization, a fixed annual percentage, and dated schedules. Depreciation, residual value, useful life, frequency, and linked debt can all be configured in that dialog. The separate tracking-account creation form has been removed. Straight-line policies can amortize intangible assets over their useful life. Set frequency, compounding, residual value, useful life, linked debt, and disposal date as applicable. A policy revision requires a later effective date and retains earlier policies.
+
+The sidebar shows modeled assets at their value on the current calendar date, using the policy's depreciation/amortization cadence. The all-accounts, off-budget, and account-group totals include that value once, replacing the asset's recorded ledger balance. Values refresh after edits/sync, on focus, and at least every minute while visible. Hover over the balance for its valuation date.
 
 The table distinguishes modeled and observed values. **Record value and ledger adjustment** realizes a dated non-cash observation. The balance sheet uses the ledger; the asset preview may show unposted modeled values. It never adds both. Optional automatic realization preserves the original simple/compound basis. Disposal ends the model; record actual proceeds separately and realize the disposed value in the ledger.
 

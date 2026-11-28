@@ -25,6 +25,7 @@ import {
 } from '#shared/cfm';
 import { validateAutomationConfig } from '#shared/cfm-automation';
 import { validateReportTemplate } from '#shared/cfm-reports';
+import { currentDay } from '#shared/months';
 import { q } from '#shared/query';
 import type { TransactionEntity } from '#types/models';
 import type {
@@ -32,6 +33,7 @@ import type {
   CfmAccountKind,
   CfmAnnualPlan,
   CfmAsset,
+  CfmAssetAccountValue,
   CfmAssetPolicy,
   CfmAssetSourceUpdate,
   CfmAssetSourceUpdateResult,
@@ -93,6 +95,48 @@ export async function getState(): Promise<CfmState> {
     deviceId,
     ...(portability?.budgetId === prefs.getPrefs()?.id ? { portability } : {}),
   };
+}
+
+/** Read-only current asset values; scheduled non-cash ledger posting stays separate. */
+export async function getAssetAccountValues({
+  asOf = currentDay(),
+}: { asOf?: string } = {}) {
+  if (!prefs.getPrefs()?.id) throw new Error('Open a financial file first');
+  assertCfmDate(asOf);
+  const records = await readRecords();
+  const assets = getCfmRecords(records, 'asset');
+  if (!assets.length) return { asOf, values: [] as CfmAssetAccountValue[] };
+  const { data: accounts } = await aqlQuery(q('accounts').select('*'));
+  const balances = await db.all<{ account: string; balance: number }>(
+    'SELECT acct AS account, SUM(amount) AS balance FROM transactions WHERE tombstone=0 AND isChild=0 GROUP BY acct',
+  );
+  const values: CfmAssetAccountValue[] = [];
+  for (const asset of assets) {
+    const account = accounts.find(item => item.id === asset.data.accountId);
+    if (
+      !account?.offbudget ||
+      account.closed ||
+      account.bank ||
+      account.account_sync_source
+    ) {
+      continue;
+    }
+    const valuation = valueAsset(asset.data, asOf);
+    if (
+      valuation.method === 'manual' ||
+      valuation.method === 'source-average'
+    ) {
+      continue;
+    }
+    values.push({
+      accountId: account.id,
+      groupId: account.account_group_id,
+      value: valuation.value,
+      ledgerBalance:
+        balances.find(item => item.account === account.id)?.balance ?? 0,
+    });
+  }
+  return { asOf, values };
 }
 
 export type CreateCfmAccountOptions = {
@@ -1571,6 +1615,7 @@ export async function settleObligation(options: SettleOptions) {
 export type CfmHandlers = {
   'cfm-apply-annual-plan': typeof applyAnnualPlan;
   'cfm-get-state': typeof getState;
+  'cfm-get-asset-account-values': typeof getAssetAccountValues;
   'cfm-save-record': typeof saveRecord;
   'cfm-save-classifications': typeof saveClassifications;
   'cfm-save-annual-plan': typeof saveAnnualPlan;
@@ -1590,6 +1635,7 @@ export type CfmHandlers = {
 export const app = createApp<CfmHandlers>();
 app.method('cfm-apply-annual-plan', mutator(undoable(applyAnnualPlan)));
 app.method('cfm-get-state', getState);
+app.method('cfm-get-asset-account-values', getAssetAccountValues);
 app.method('cfm-project-liquidity', projectCfmLiquidity);
 app.method('cfm-export-upstream', exportForActualBudget);
 app.method('cfm-save-record', mutator(undoable(saveRecord)));
