@@ -2,8 +2,12 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
-import { send } from '@actual-app/core/platform/client/connection';
-import { getAnnualPlanPerformance } from '@actual-app/core/shared/cfm';
+import {
+  getAnnualPlanPerformance,
+  getCfmRecords,
+  isCfmCategoryVisible,
+  validateCfmRecord,
+} from '@actual-app/core/shared/cfm';
 import type {
   CfmAnnualPlan,
   CfmRecord,
@@ -12,7 +16,10 @@ import type {
 import { addYears, format, parseISO } from 'date-fns';
 
 import { Link } from '#components/common/Link';
+import { useCategories } from '#hooks/useCategories';
 
+import { CfmAnnualChart } from './CfmAnnualChart';
+import { CfmDialog } from './CfmDialog';
 import { isAnnualPlan } from './records';
 import {
   Action,
@@ -34,6 +41,11 @@ type Props = {
   state: CfmState;
   asOf: string;
   save: SaveRecord;
+  savePlan: (input: {
+    record: CfmRecord<CfmAnnualPlan>;
+    newCategory?: { name: string; groupId: string };
+    requestId: string;
+  }) => Promise<boolean>;
   remove: DeleteRecord;
   busy: boolean;
   onError: (error: unknown) => void;
@@ -42,11 +54,19 @@ export function CfmAnnualPlanning({
   state,
   asOf,
   save,
+  savePlan,
   remove,
   busy,
   onError,
 }: Props) {
   const { t } = useTranslation();
+  const { data: categoryData } = useCategories();
+  const groups = categoryData?.grouped.filter(group => !group.is_income) ?? [];
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryGroup, setCategoryGroup] = useState('');
+  const [planId, setPlanId] = useState(newId);
+  const [operationId, setOperationId] = useState(newId);
+  const [history, setHistory] = useState<CfmRecord<CfmAnnualPlan> | null>(null);
   const [year, setYear] = useState(asOf.slice(0, 4));
   const [categoryId, setCategoryId] = useState('');
   const [amount, setAmount] = useState('');
@@ -110,7 +130,27 @@ export function CfmAnnualPlanning({
             };
           }),
       };
-      if (await save('annual-plan', data, editing?.id, editing?.updatedAt)) {
+      const success =
+        categoryId === '__new__'
+          ? await savePlan({
+              record: {
+                id: planId,
+                kind: 'annual-plan',
+                updatedAt: `${asOf}T00:00:00.000Z`,
+                data,
+              },
+              newCategory: {
+                name: newCategoryName,
+                groupId: categoryGroup || groups[0]?.id || '',
+              },
+              requestId: operationId,
+            })
+          : await save('annual-plan', data, editing?.id, editing?.updatedAt);
+      if (success) {
+        setPlanId(newId());
+        setOperationId(newId());
+        setNewCategoryName('');
+        setCategoryId('');
         setEditing(null);
         setAmount('');
         setMonthly('');
@@ -123,6 +163,60 @@ export function CfmAnnualPlanning({
   }
   return (
     <>
+      {history && (
+        <CfmDialog
+          title={t('Annual plan revision history')}
+          close={() => setHistory(null)}
+        >
+          <DataTable
+            headers={[
+              t('Revision'),
+              t('Last revised'),
+              t('Annual amount'),
+              t('Monthly allocations'),
+            ]}
+          >
+            {(() => {
+              const revisions: CfmRecord<CfmAnnualPlan>[] = [history];
+              for (const audit of state.records.filter(
+                item =>
+                  item.kind === 'audit' && item.data.recordId === history.id,
+              )) {
+                const before = audit.data.before;
+                if (before && typeof before === 'object') {
+                  try {
+                    validateCfmRecord(before);
+                    const prior = getCfmRecords([before], 'annual-plan')[0];
+                    if (prior) revisions.push(prior);
+                  } catch {
+                    /* Ignore unrelated legacy audit payloads. */
+                  }
+                }
+              }
+              return revisions
+                .sort((a, b) => b.data.revision - a.data.revision)
+                .map(record => (
+                  <tr key={record.data.revision}>
+                    <Cell>{record.data.revision}</Cell>
+                    <Cell>{new Date(record.updatedAt).toLocaleString()}</Cell>
+                    <Cell right>
+                      <Money amount={record.data.amount} />
+                    </Cell>
+                    <Cell>
+                      {getAnnualPlanPerformance(
+                        record.data,
+                        [],
+                        `${record.data.year}-12-31`,
+                      )
+                        .monthlyAmounts.map(moneyInput)
+                        .join(' · ')}
+                    </Cell>
+                  </tr>
+                ));
+            })()}
+          </DataTable>
+        </CfmDialog>
+      )}
       <Panel title={t('Annual plan and year-to-date performance')}>
         <p>
           <Trans>
@@ -154,14 +248,16 @@ export function CfmAnnualPlanning({
         </div>
         <p>
           <Trans>
-            Annual spending plans do not move money into monthly envelopes.
-            Positive expense variance means over plan. Refunds reduce actual
-            spending.
+            Saving or revising a plan updates this category's twelve monthly
+            budget amounts for the selected year. Positive expense variance
+            means over plan. Refunds reduce actual spending.
           </Trans>
         </p>
         <DataTable
           headers={[
             t('Category'),
+            t('Revision'),
+            t('Last revised'),
             t('Annual plan'),
             t('Expected YTD'),
             t('Actual YTD'),
@@ -183,11 +279,18 @@ export function CfmAnnualPlanning({
                   {state.categories.find(
                     category => category.id === record.data.categoryId,
                   )?.name ?? record.data.categoryId}
-                  <div>
-                    {t('Revision {{revision}}', {
-                      revision: record.data.revision,
-                    })}
-                  </div>
+                </Cell>
+                <Cell>
+                  <Action onPress={() => setHistory(record)}>
+                    {String(record.data.revision)}
+                  </Action>
+                </Cell>
+                <Cell>
+                  {new Date(record.updatedAt).toLocaleString()}
+                  <br />
+                  <Action onPress={() => setHistory(record)}>
+                    <Trans>View revision history</Trans>
+                  </Action>
                 </Cell>
                 <Cell right>
                   <Money amount={performance.annualAmount} />
@@ -234,24 +337,6 @@ export function CfmAnnualPlanning({
                     <p>
                       {performance.monthlyAmounts.map(moneyInput).join(' · ')}
                     </p>
-                    <p>
-                      <Trans>
-                        Applying replaces this category's twelve monthly budget
-                        amounts. Annual plans remain separate until you apply
-                        them.
-                      </Trans>
-                    </p>
-                    <Action
-                      disabled={busy}
-                      onPress={() => {
-                        void send('cfm-apply-annual-plan', {
-                          id: record.id,
-                          requestId: newId(),
-                        }).catch(onError);
-                      }}
-                    >
-                      <Trans>Apply all twelve amounts to monthly budgets</Trans>
-                    </Action>
                   </details>
                   <Action
                     disabled={busy}
@@ -266,6 +351,9 @@ export function CfmAnnualPlanning({
             );
           })}
         </DataTable>
+      </Panel>
+      <Panel title={t('Annual expected vs actual')}>
+        <CfmAnnualChart state={state} year={Number(year)} asOf={asOf} />
       </Panel>
       <Panel
         title={editing ? t('Revise annual plan') : t('Create annual plan')}
@@ -287,8 +375,22 @@ export function CfmAnnualPlanning({
                 onChange={setCategoryId}
                 options={[
                   ['', t('Select category')],
+                  ...(!editing
+                    ? [
+                        ['__new__', t('Add a new category for this year')] as [
+                          string,
+                          string,
+                        ],
+                      ]
+                    : []),
                   ...state.categories
-                    .filter(category => !category.is_income)
+                    .filter(
+                      category =>
+                        !category.is_income &&
+                        isCfmCategoryVisible(state.records, category.id, [
+                          Number(year),
+                        ]),
+                    )
                     .map(
                       category =>
                         [category.id, category.name] satisfies [string, string],
@@ -296,6 +398,32 @@ export function CfmAnnualPlanning({
                 ]}
                 required
               />
+              {categoryId === '__new__' && (
+                <>
+                  <Field label={t('New category name')}>
+                    <input
+                      style={fieldStyle}
+                      value={newCategoryName}
+                      onChange={event => setNewCategoryName(event.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Choice
+                    label={t('Category group')}
+                    value={categoryGroup || groups[0]?.id || ''}
+                    onChange={setCategoryGroup}
+                    options={groups.map(group => [group.id, group.name])}
+                    required
+                  />
+                  <p>
+                    <Trans>
+                      The category appears in this year's monthly budgets. Its
+                      transactions remain available in account history and
+                      reports for every year.
+                    </Trans>
+                  </p>
+                </>
+              )}
               <Field label={t('Annual amount')}>
                 <input
                   style={fieldStyle}

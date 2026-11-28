@@ -10,7 +10,7 @@
   --color-pageTextLight: var(--palette-gray500);
   --color-pageTextSubdued: var(--palette-gray300);
   --color-pageTextDark: var(--palette-gray800);
-  --color-pageTextPositive: var(--palette-gray900);
+  --color-pageTextPositive: var(--palette-green700);
   --color-pageTextLink: var(--palette-blue600);
   --color-pageTextLinkLight: var(--palette-blue300);
 
@@ -22,7 +22,7 @@
   --color-tableRowBackgroundAlternate: var(--color-tableBackground);
   --color-tableRowBackgroundHover: var(--palette-gray50);
   --color-tableText: var(--color-pageText);
-  --color-tableTextItemAdded: var(--color-tableText);
+  --color-tableTextItemAdded: var(--color-pageTextPositive);
   --color-tableTextLight: var(--palette-gray400);
   --color-tableTextSubdued: var(--palette-gray100);
   --color-tableTextSelected: var(--palette-gray700);
@@ -207,8 +207,8 @@
   --color-errorTextDarker: var(--palette-red900);
   --color-errorTextMenu: var(--palette-red200);
   --color-errorBorder: var(--palette-red500);
-  --color-upcomingBackground: var(--palette-gray100);
-  --color-upcomingText: var(--palette-gray900);
+  --color-upcomingBackground: var(--palette-blue100);
+  --color-upcomingText: var(--palette-blue800);
   --color-upcomingBorder: var(--palette-gray800);
 
   --color-formLabelText: var(--palette-blue600);
@@ -225,7 +225,7 @@
   --color-formInputTextPlaceholderSelected: var(--palette-gray200);
   --color-formInputTextSelection: var(--palette-gray100);
   --color-formInputShadowSelected: var(--palette-gray500);
-  --color-formInputTextHighlight: var(--palette-gray300);
+  --color-formInputTextHighlight: var(--palette-orange700);
   --color-checkboxText: var(--color-tableBackground);
   --color-checkboxBackgroundSelected: var(--palette-gray150);
   --color-checkboxBorderSelected: var(--palette-gray150);
@@ -237,7 +237,7 @@
   --color-pillBackground: var(--palette-gray150);
   --color-pillBackgroundLight: var(--palette-gray50);
   --color-pillText: var(--palette-gray800);
-  --color-pillTextHighlighted: var(--palette-gray900);
+  --color-pillTextHighlighted: var(--palette-orange700);
   --color-pillBorder: var(--palette-gray150);
   --color-pillBorderDark: var(--palette-gray300);
   --color-pillBackgroundSelected: var(--palette-gray150);

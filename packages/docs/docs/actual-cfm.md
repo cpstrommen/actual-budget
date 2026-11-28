@@ -26,7 +26,7 @@ Import that ZIP as a new Actual CFM file and select **2026-10-31**. It includes 
 
 ## Financial position and manual balances
 
-In **Balances → Accounts and balances**, classify accounts as cash, investment holdings, other assets, credit cards, loans, receivables, or payables. Classification is separate from monthly-budget participation. Give changes an effective date. Select available liquid accounts explicitly; restricted cash, investments, and AR are excluded by default. Specify current/long-term debt and card payment account, statement day, and payment day.
+At the bottom of **Balances → Accounts and balances**, use the editable table of all accounts to classify them as cash, investment holdings, other assets, credit cards, loans, receivables, or payables. Classification is separate from monthly-budget participation. Give changes an effective date. Select available liquid accounts explicitly; restricted cash, investments, and AR are excluded by default. Specify current/long-term debt and card payment account, statement day, and payment day.
 
 **Summary → Financial position** uses dated ledger values and derives net equity as assets less liabilities. Mortgage debt remains a liability while property retains its gross asset value. Review unclassified accounts and unusual-sign warnings.
 
@@ -38,11 +38,15 @@ In **Planning → Annual budget**, save an annual amount by category/year. These
 
 Expense actuals include refunds, exclude transfers, and count splits once. Positive expense variance means over plan. Choose prorated or full-current-month expectation. Next-year copies are independent. Report snapshots retain the revision and materialized figures used.
 
-Plans do not fund envelopes automatically. Open **Monthly funding preview** to review January through December. **Apply all twelve amounts to monthly budgets** explicitly replaces that category's twelve monthly allocations and supports Undo.
+Saving a plan or revision automatically replaces that category's twelve monthly budget amounts for the plan year. Open **Monthly funding preview** to review the allocation. The plan, revision history, and monthly amounts support Undo together. Existing plans are applied when next saved or revised; opening the page alone does not rewrite budgets. Deleting a plan retains its last monthly funding amounts.
+
+The category selector includes **Add a new category for this year**. Choose an expense group and enter a name. It creates a real budget/transaction category visible in that year's budget tables. It remains available in the ledger and historical reports; copying its plan explicitly to another year also makes it available in that year. Revision and last-revised columns include a **View revision history** popup with previous annual and monthly allocations.
+
+**Annual expected vs actual** shows cumulative spending across the full year with a category selector. Actuals include activity through the selected date; future months show only the plan. Under **Reports**, select **Add new widget → Annual plan vs actual** to add the same chart, with its own saved year and category.
 
 ## Assets
 
-In **Balances → Assets**, choose a manual tracking account whose acquisition balance is already in the ledger. Add a manual, straight-line depreciation/amortization, fixed annual percentage, or dated-schedule policy. Straight-line policies can amortize intangible assets over their useful life. Set frequency, compounding, residual value, useful life, linked debt, and disposal date as applicable. A policy revision requires a later effective date and retains earlier policies.
+In **Balances → Assets**, use **+** beside **Assets and valuations** to create an asset, its tracking account, opening value, and initial valuation policy together. To use an existing account, choose a manual tracking account whose acquisition balance is already in the ledger. Add a manual, straight-line depreciation/amortization, fixed annual percentage, or dated-schedule policy. Straight-line policies can amortize intangible assets over their useful life. Set frequency, compounding, residual value, useful life, linked debt, and disposal date as applicable. A policy revision requires a later effective date and retains earlier policies.
 
 The table distinguishes modeled and observed values. **Record value and ledger adjustment** realizes a dated non-cash observation. The balance sheet uses the ledger; the asset preview may show unposted modeled values. It never adds both. Optional automatic realization preserves the original simple/compound basis. Disposal ends the model; record actual proceeds separately and realize the disposed value in the ledger.
 
@@ -58,7 +62,7 @@ Report packages retain the source inputs behind a recorded average. Compatible e
 
 ## Receivables, payables, and credits
 
-Create manual control accounts in **Balances → Accounts and balances**, then individual obligations by counterparty under **Balances → Accounts receivable** or **Accounts payable**. Linking a source transaction/split allocates its value using ordinary split/transfer entries. For a new unpaid payable, choose an expense recognition account/category or an off-budget asset account. Non-cash zero-total splits recognize expenses; paired asset/liability entries recognize financed assets. Cash moves on payment.
+Select an existing manual tracking account in **Control account**, or choose **Set up or create an AR/AP account** to reuse and classify an account or create a zero-balance control account. Creating the first item prompts for setup when none is selected. Existing transaction and dated balance history is retained. Then create individual obligations by counterparty under **Balances → Accounts receivable** or **Accounts payable**. Linking a source transaction/split allocates its value using ordinary split/transfer entries. For a new unpaid payable, choose an expense recognition account/category or an off-budget asset account. Non-cash zero-total splits recognize expenses; paired asset/liability entries recognize financed assets. Cash moves on payment.
 
 For four $100 tickets on a $400 card charge, create three $100 receivables linked to that charge. The card stays -$400, entertainment becomes $100, and AR becomes $300. Match imported deposits to settlements, including partial payments. Allocate a single deposit to several items through separate settlement operations without duplicating its cash amount.
 

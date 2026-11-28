@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@actual-app/components/button';
 import type { CfmAccountKind } from '@actual-app/core/types/models/cfm';
 
+import { CfmAccountClassifications } from './CfmAccountClassifications';
 import { CfmOverview } from './CfmOverview';
 import {
   Choice,
@@ -111,6 +112,13 @@ export function CfmAccounts({ createAccount, ...props }: Props) {
           </fieldset>
         </form>
       </Panel>
+      <CfmAccountClassifications
+        state={state}
+        asOf={asOf}
+        busy={busy}
+        save={props.save}
+        onError={props.onError}
+      />
     </>
   );
 }

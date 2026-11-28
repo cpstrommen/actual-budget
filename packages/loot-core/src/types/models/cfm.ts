@@ -3,6 +3,7 @@ import type { CategoryEntity } from './category';
 import type { TransactionEntity } from './transaction';
 
 export type CfmRecordKind =
+  | 'category-scope'
   | 'classification'
   | 'annual-plan'
   | 'asset'
@@ -347,6 +348,7 @@ export type CfmLiquidityInput = {
 };
 
 export type CfmRecordDataMap = {
+  'category-scope': { categoryId: string; years: number[] };
   classification: CfmAccountClassification;
   'annual-plan': CfmAnnualPlan;
   asset: CfmAsset;

@@ -10,6 +10,7 @@ import type {
   CfmState,
 } from '@actual-app/core/types/models/cfm';
 
+import { CfmDialog } from './CfmDialog';
 import { isObligation, isSettlement } from './records';
 import {
   Action,
@@ -43,6 +44,14 @@ type Props = {
   state: CfmState;
   asOf: string;
   save: SaveRecord;
+  ensureAccount: (input: {
+    accountId?: string;
+    name?: string;
+    direction: 'receivable' | 'payable';
+    date: string;
+    currency: string;
+    requestId: string;
+  }) => Promise<string | undefined>;
   settle: (input: SettlementInput) => Promise<boolean>;
   busy: boolean;
   onError: (error: unknown) => void;
@@ -53,10 +62,20 @@ export function CfmObligations({
   asOf,
   save,
   settle,
+  ensureAccount,
   busy,
   onError,
 }: Props) {
   const { t } = useTranslation();
+  const [setupAccount, setSetupAccount] = useState(false);
+  const [setupExisting, setSetupExisting] = useState('__new__');
+  const [setupName, setSetupName] = useState(
+    directionFilter === 'payable'
+      ? t('Accounts payable')
+      : t('Accounts receivable'),
+  );
+  const [setupRequestId, setSetupRequestId] = useState(newId);
+
   const [details, setDetails] = useState<CfmRecord<CfmObligation> | null>(null);
   const [transactionSearch, setTransactionSearch] = useState('');
   function patchDetails(change: Partial<CfmObligation>) {
@@ -136,7 +155,31 @@ export function CfmObligations({
       ).values(),
     ].map(row => [row.id, transactionLabel(row)]);
   }
+  async function configureAccount() {
+    try {
+      const id = await ensureAccount({
+        ...(setupExisting === '__new__'
+          ? { name: setupName }
+          : { accountId: setupExisting }),
+        direction,
+        date,
+        currency: state.currency,
+        requestId: setupRequestId,
+      });
+      if (id) {
+        setAccountId(id);
+        setSetupAccount(false);
+        setSetupRequestId(newId());
+      }
+    } catch (error) {
+      onError(error);
+    }
+  }
   async function create() {
+    if (!accountId) {
+      setSetupAccount(true);
+      return;
+    }
     try {
       const data: CfmObligation = {
         accountId,
@@ -195,6 +238,56 @@ export function CfmObligations({
   }
   return (
     <>
+      {setupAccount && (
+        <CfmDialog
+          title={
+            direction === 'receivable'
+              ? t('Set up accounts receivable')
+              : t('Set up accounts payable')
+          }
+          close={() => setSetupAccount(false)}
+        >
+          <p>
+            <Trans>
+              Select an existing manual tracking account or create one to hold
+              the amounts owed. Existing transactions and balances are retained.
+            </Trans>
+          </p>
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              void configureAccount();
+            }}
+          >
+            <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
+              <Choice
+                label={t('AR/AP account setup')}
+                value={setupExisting}
+                onChange={setSetupExisting}
+                options={[
+                  ['__new__', t('Create a new account')],
+                  ...controlAccounts.filter(([id]) => Boolean(id)),
+                ]}
+              />
+              {setupExisting === '__new__' && (
+                <Field label={t('Control account name')}>
+                  <input
+                    style={fieldStyle}
+                    value={setupName}
+                    onChange={event => setSetupName(event.target.value)}
+                    required
+                  />
+                </Field>
+              )}
+              <p>
+                <Button type="submit" variant="primary">
+                  <Trans>Use this control account</Trans>
+                </Button>
+              </p>
+            </fieldset>
+          </form>
+        </CfmDialog>
+      )}
       <Panel
         title={
           directionFilter === 'receivable'
@@ -365,9 +458,10 @@ export function CfmObligations({
       <Panel title={t('Create an obligation')}>
         <p>
           <Trans>
-            Use a dedicated manual off-budget AR/AP account. Link a purchase
-            transaction to recognize a reimbursement from that purchase,
-            including a separate item for each person.
+            Select an existing manual off-budget AR/AP account, or set one up
+            when creating your first item. Link a purchase transaction to
+            recognize a reimbursement from that purchase, including a separate
+            item for each person.
           </Trans>
         </p>
         <Field
@@ -420,9 +514,14 @@ export function CfmObligations({
               <Choice
                 label={t('Control account')}
                 value={accountId}
-                onChange={setAccountId}
-                options={controlAccounts}
-                required
+                onChange={value => {
+                  if (value === '__setup__') setSetupAccount(true);
+                  else setAccountId(value);
+                }}
+                options={[
+                  ...controlAccounts,
+                  ['__setup__', t('Set up or create an AR/AP account')],
+                ]}
               />
               <Choice
                 label={t('Expense / asset recognition account')}
@@ -536,7 +635,7 @@ export function CfmObligations({
             <Button
               type="submit"
               variant="primary"
-              isDisabled={!accountId || !counterparty || !amount}
+              isDisabled={!counterparty || !amount}
             >
               <Trans>Create obligation</Trans>
             </Button>

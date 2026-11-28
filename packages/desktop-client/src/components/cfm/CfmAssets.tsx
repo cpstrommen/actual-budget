@@ -12,6 +12,7 @@ import type {
 } from '@actual-app/core/types/models/cfm';
 
 import { CfmAssetSources } from './CfmAssetSources';
+import { CfmDialog } from './CfmDialog';
 import { isAsset } from './records';
 import {
   Action,
@@ -36,6 +37,15 @@ type Props = {
   save: SaveRecord;
   busy: boolean;
   onError: (error: unknown) => void;
+  createAsset: (input: {
+    name: string;
+    kind: 'asset';
+    initialBalance: number;
+    date: string;
+    currency: string;
+    method: 'manual' | 'source-average';
+    requestId: string;
+  }) => Promise<boolean>;
   updateSource: (input: CfmAssetSourceUpdate) => Promise<boolean>;
   valueAssetAccount: (input: {
     assetId: string;
@@ -53,8 +63,40 @@ export function CfmAssets({
   onError,
   valueAssetAccount,
   updateSource,
+  createAsset,
 }: Props) {
   const { t } = useTranslation();
+  const [addingAsset, setAddingAsset] = useState(false);
+  const [assetName, setAssetName] = useState('');
+  const [assetValue, setAssetValue] = useState('');
+  const [assetDate, setAssetDate] = useState(asOf);
+  const [assetMethod, setAssetMethod] = useState<'manual' | 'source-average'>(
+    'manual',
+  );
+  const [assetRequestId, setAssetRequestId] = useState(newId);
+  async function addAsset() {
+    try {
+      if (
+        await createAsset({
+          name: assetName,
+          kind: 'asset',
+          initialBalance: parseMoney(assetValue),
+          date: assetDate,
+          currency: state.currency,
+          method: assetMethod,
+          requestId: assetRequestId,
+        })
+      ) {
+        setAddingAsset(false);
+        setAssetName('');
+        setAssetValue('');
+        setAssetRequestId(newId());
+      }
+    } catch (error) {
+      onError(error);
+    }
+  }
+
   const [restatementReason, setRestatementReason] = useState('');
   const [editing, setEditing] = useState<CfmRecord<CfmAsset> | null>(null);
   const [accountId, setAccountId] = useState('');
@@ -199,7 +241,81 @@ export function CfmAssets({
   }
   return (
     <>
-      <Panel title={t('Assets and valuations')}>
+      {addingAsset && (
+        <CfmDialog title={t('Add asset')} close={() => setAddingAsset(false)}>
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              void addAsset();
+            }}
+          >
+            <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
+              <div style={gridStyle}>
+                <Field label={t('Asset name')}>
+                  <input
+                    style={fieldStyle}
+                    value={assetName}
+                    onChange={event => setAssetName(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label={t('Asset value')}>
+                  <input
+                    style={fieldStyle}
+                    inputMode="decimal"
+                    value={assetValue}
+                    onChange={event => setAssetValue(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label={t('Acquisition date')}>
+                  <input
+                    type="date"
+                    style={fieldStyle}
+                    value={assetDate}
+                    onChange={event => setAssetDate(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Choice
+                  label={t('Valuation method')}
+                  value={assetMethod}
+                  onChange={value =>
+                    setAssetMethod(
+                      value === 'source-average' ? 'source-average' : 'manual',
+                    )
+                  }
+                  options={[
+                    ['manual', t('Manual observations')],
+                    ['source-average', t('Average of valuation sources')],
+                  ]}
+                />
+              </div>
+              <p>
+                <Trans>
+                  Creates a tracking account and an asset policy. You can add
+                  valuation sources or revise the depreciation policy after
+                  saving.
+                </Trans>
+              </p>
+              <Button type="submit" variant="primary">
+                <Trans>Create asset</Trans>
+              </Button>
+            </fieldset>
+          </form>
+        </CfmDialog>
+      )}
+      <Panel
+        title={t('Assets and valuations')}
+        actions={
+          <Button
+            aria-label={t('Add asset')}
+            onPress={() => setAddingAsset(true)}
+          >
+            +
+          </Button>
+        }
+      >
         <p>
           <Trans>
             Observed values, modeled values, and posted ledger balances remain

@@ -22,6 +22,7 @@ const ALL_WIDGET_TYPES = allWidgetTypes(
   'spending-card',
   'crossover-card',
   'budget-analysis-card',
+  'cfm-annual-plan-card',
   'markdown-card',
   'summary-card',
   'calendar-card',

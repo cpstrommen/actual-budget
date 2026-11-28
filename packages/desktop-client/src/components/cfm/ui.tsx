@@ -30,7 +30,9 @@ export const gridStyle: CSSProperties = {
 export function Panel({
   title,
   children,
+  actions,
 }: {
+  actions?: ReactNode;
   title: string;
   children: ReactNode;
 }) {
@@ -44,7 +46,22 @@ export function Panel({
         marginBottom: 18,
       }}
     >
-      <h2 style={{ margin: '0 0 14px', fontSize: 18 }}>{title}</h2>
+      {actions ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            marginBottom: 14,
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 18 }}>{title}</h2>
+          {actions}
+        </div>
+      ) : (
+        <h2 style={{ margin: '0 0 14px', fontSize: 18 }}>{title}</h2>
+      )}
       {children}
     </section>
   );
@@ -244,3 +261,20 @@ export type SaveRecord = <T extends Record<string, unknown>>(
   expectedUpdatedAt?: string,
 ) => Promise<boolean>;
 export type DeleteRecord = (record: CfmRecord) => Promise<boolean>;
+
+export function cfmErrorMessage(error: unknown): string {
+  if (typeof error === 'string' && error.trim() && error !== 'undefined') {
+    return error;
+  }
+  if (typeof error === 'object' && error !== null) {
+    for (const key of ['message', 'reason', 'code']) {
+      const value = Reflect.get(error, key);
+      if (typeof value === 'string' && value.trim() && value !== 'undefined') {
+        return value;
+      }
+    }
+    const cause = Reflect.get(error, 'cause');
+    if (cause && cause !== error) return cfmErrorMessage(cause);
+  }
+  return 'The operation could not be completed. Refresh the page and try again.';
+}

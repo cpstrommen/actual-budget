@@ -59,6 +59,7 @@ import { BalanceForecastCard } from './reports/BalanceForecastCard';
 import { BudgetAnalysisCard } from './reports/BudgetAnalysisCard';
 import { CalendarCard } from './reports/CalendarCard';
 import { CashFlowCard } from './reports/CashFlowCard';
+import { CfmAnnualPlanCard } from './reports/CfmAnnualPlanCard';
 import { CrossoverCard } from './reports/CrossoverCard';
 import { CustomReportListCards } from './reports/CustomReportListCards';
 import { FormulaCard } from './reports/FormulaCard';
@@ -78,6 +79,8 @@ function getWidgetMinHeight(widget: DashboardWidgetEntity) {
       return 1;
     case 'sankey-card':
       return 3;
+    case 'cfm-annual-plan-card':
+      return 4;
     default:
       return 2;
   }
@@ -85,6 +88,8 @@ function getWidgetMinHeight(widget: DashboardWidgetEntity) {
 
 function getWidgetMinWidth(widget: DashboardWidgetEntity) {
   switch (widget.type) {
+    case 'cfm-annual-plan-card':
+      return 4;
     case 'formula-card':
       return 1;
     case 'custom-report':
@@ -290,8 +295,9 @@ export function Overview({ dashboard }: OverviewProps) {
     addDashboardWidgetMutation.mutate({
       widget: {
         type,
-        width: 4,
-        height: type === 'sankey-card' ? 3 : 2,
+        width: type === 'cfm-annual-plan-card' ? 6 : 4,
+        height:
+          type === 'cfm-annual-plan-card' ? 4 : type === 'sankey-card' ? 3 : 2,
         meta,
         dashboard_page_id: dashboard.id,
       },
@@ -583,6 +589,10 @@ export function Overview({ dashboard }: OverviewProps) {
                           }}
                           items={[
                             {
+                              name: 'cfm-annual-plan-card' as const,
+                              text: t('Annual plan vs actual'),
+                            },
+                            {
                               name: 'cash-flow-card' as const,
                               text: t('Cash flow graph'),
                             },
@@ -845,6 +855,15 @@ export function Overview({ dashboard }: OverviewProps) {
                           />
                         ) : widget.type === 'spending-card' ? (
                           <SpendingCard
+                            widgetId={item.i}
+                            isEditing={isEditing}
+                            meta={widget.meta}
+                            onMetaChange={newMeta =>
+                              onMetaChange(item, newMeta)
+                            }
+                          />
+                        ) : widget.type === 'cfm-annual-plan-card' ? (
+                          <CfmAnnualPlanCard
                             widgetId={item.i}
                             isEditing={isEditing}
                             meta={widget.meta}

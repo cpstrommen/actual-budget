@@ -176,6 +176,12 @@ export async function convertCfmDatabase(source: Database) {
           row => !String(row.id).startsWith(CFM_NOTE_PREFIX),
         );
       }
+      if (table === 'dashboard') {
+        archived.cfmDashboardWidgets = original.filter(
+          row => row.type === 'cfm-annual-plan-card',
+        );
+        selected = selected.filter(row => row.type !== 'cfm-annual-plan-card');
+      }
       const names = columns.map(column => column.name);
       const sql = `INSERT INTO ${quote(table)} (${names.map(quote).join(',')}) VALUES (${names.map(() => '?').join(',')})`;
       sqlite.transaction(destination, () => {

@@ -18,6 +18,7 @@ import {
   cfmBankSyncTimestamp,
   getAccountBalances,
   getAnnualPlanPerformance,
+  getAnnualPlanSeries,
   getAssetSourceAverage,
   getAssetValuation,
   getCfmRecords,
@@ -788,4 +789,51 @@ describe('property valuation sources', () => {
       'integer',
     );
   });
+});
+
+it('annual chart uses cumulative expectations, refunds and split children, and omits future actuals', () => {
+  const points = getAnnualPlanSeries(
+    [annual],
+    [
+      {
+        id: 'spend',
+        account: 'cash',
+        category: 'food',
+        date: '2026-01-04',
+        amount: -10000,
+      },
+      {
+        id: 'refund',
+        account: 'cash',
+        category: 'food',
+        date: '2026-02-01',
+        amount: 2500,
+      },
+      {
+        id: 'parent',
+        account: 'cash',
+        category: 'food',
+        date: '2026-02-02',
+        amount: -2000,
+        is_parent: true,
+      },
+      {
+        id: 'child',
+        account: 'cash',
+        category: 'food',
+        date: '2026-02-02',
+        amount: -2000,
+        is_child: true,
+      },
+    ],
+    2026,
+    '2026-02-15',
+  );
+  expect(points[0]).toMatchObject({ expected: 10000, actual: 10000 });
+  expect(points[1]).toMatchObject({ expected: 20000, actual: 9500 });
+  expect(points[2]?.actual).toBeNull();
+  expect(points[11]?.expected).toBe(120000);
+  expect(
+    getAnnualPlanSeries([annual], [], 2026, '2027-01-01', 'other')[11],
+  ).toMatchObject({ expected: 0, actual: 0 });
 });

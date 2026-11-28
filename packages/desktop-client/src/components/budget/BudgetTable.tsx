@@ -4,6 +4,8 @@ import type { KeyboardEvent } from 'react';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { isCfmCategoryVisible } from '@actual-app/core/shared/cfm';
+import { addMonths } from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 import type {
   CategoryEntity,
@@ -13,6 +15,7 @@ import type {
 import type { DropPosition } from '#components/sort';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
 import { useCategories } from '#hooks/useCategories';
+import { useCfmState } from '#hooks/useCfmState';
 import { useGlobalPref } from '#hooks/useGlobalPref';
 import { useLocalPref } from '#hooks/useLocalPref';
 
@@ -77,8 +80,20 @@ export function BudgetTable(props: BudgetTableProps) {
     onBudgetAction,
   } = props;
 
-  const { data: { grouped: categoryGroups } = { grouped: [] } } =
+  const { data: { grouped: allCategoryGroups } = { grouped: [] } } =
     useCategories();
+  const { data: cfmState } = useCfmState();
+  const visibleYears = Array.from({ length: numMonths }, (_, index) =>
+    Number(addMonths(startMonth, index).slice(0, 4)),
+  );
+  const categoryGroups = allCategoryGroups.map(group => ({
+    ...group,
+    categories: group.categories?.filter(
+      category =>
+        !cfmState ||
+        isCfmCategoryVisible(cfmState.records, category.id, visibleYears),
+    ),
+  }));
   const [collapsedGroupIds = [], setCollapsedGroupIdsPref] =
     useLocalPref('budget.collapsed');
   const [showHiddenCategories, setShowHiddenCategoriesPef] = useLocalPref(

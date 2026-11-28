@@ -38,6 +38,7 @@ const accountKinds: CfmAccountKind[] = [
   'payable',
 ];
 const recordKinds: CfmRecordKind[] = [
+  'category-scope',
   'classification',
   'annual-plan',
   'asset',
@@ -687,6 +688,21 @@ export function validateCfmRecord(
   }
   const value = record.data;
   switch (record.kind) {
+    case 'category-scope':
+      if (
+        typeof value.categoryId !== 'string' ||
+        !Array.isArray(value.years) ||
+        !value.years.length ||
+        !value.years.every(
+          year =>
+            Number.isInteger(year) &&
+            Number(year) >= 1000 &&
+            Number(year) <= 9998,
+        )
+      ) {
+        throw new Error('Invalid category year scope.');
+      }
+      break;
     case 'classification':
       if (!isClassification(value)) {
         throw new Error('Invalid account classification.');
@@ -1848,4 +1864,58 @@ export function projectLiquidity(
     undatedObligations,
     warnings: [...new Set(warnings)],
   };
+}
+
+/** Cumulative month-end expectations; actuals stop at the selected date. */
+export function getAnnualPlanSeries(
+  plans: CfmAnnualPlan[],
+  transactions: CfmLedgerTransaction[],
+  year: number,
+  asOf: string,
+  categoryId?: string,
+) {
+  assertCfmDate(asOf);
+  if (!Number.isInteger(year) || year < 1000 || year > 9998) {
+    throw new Error('Invalid plan year.');
+  }
+  const selected = plans.filter(
+    plan =>
+      plan.year === year && (!categoryId || plan.categoryId === categoryId),
+  );
+  return Array.from({ length: 12 }, (_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, '0')}`;
+    const end = endOfMonth(month + '-01');
+    return {
+      month,
+      expected: sum(
+        selected.map(
+          plan => getAnnualPlanPerformance(plan, [], end).expectedYtd,
+        ),
+      ),
+      actual:
+        month > asOf.slice(0, 7)
+          ? null
+          : sum(
+              selected.map(
+                plan =>
+                  getAnnualPlanPerformance(
+                    plan,
+                    transactions,
+                    end < asOf ? end : asOf,
+                  ).actualYtd,
+              ),
+            ),
+    };
+  });
+}
+
+export function isCfmCategoryVisible(
+  records: CfmRecord[],
+  categoryId: string,
+  years: number[],
+): boolean {
+  const scope = getCfmRecords(records, 'category-scope').find(
+    record => record.data.categoryId === categoryId,
+  );
+  return !scope || years.some(year => scope.data.years.includes(year));
 }

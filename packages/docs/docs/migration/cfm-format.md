@@ -66,3 +66,9 @@ The harness extracts the pinned, unmodified upstream core/API from Git, builds i
 An asset may use the `source-average` policy and carry `valuationSources`. Each source has an ID, label, optional HTTP/HTTPS URL, start date, optional retirement date, and append-only `readings`. Readings retain their request ID, effective date, integer minor-unit value, recorded timestamp, source label, and original URL. Aggregate asset observations carry `sourceInputs` snapshots identifying the reading contributed by each source. The current source URL can change without changing the URL retained by earlier readings.
 
 A source reading or retirement can create an ordinary non-cash account adjustment. The upstream-compatible database carries those native transactions and dated balances. Source definitions, readings, input snapshots, and audit receipts remain in `cfm-records-and-audit.json`, `cfm-records.csv`, and the full native backup. Offline recovery uses the same representation; no CFM SQL schema migration is required.
+
+## Year-specific categories and annual chart widgets
+
+`category-scope` note envelopes identify a native category and the years in which its budget row is visible. Native category and transaction identifiers remain unchanged. Plan saves write the twelve native monthly budget amounts, and revision audit envelopes retain earlier amounts. Explicitly copying a scoped category's plan adds the destination year to its scope.
+
+The `cfm-annual-plan-card` dashboard widget stores its selected year and category in native dashboard metadata. The upstream exporter moves this CFM-only widget to `cfmDashboardWidgets` in the open JSON recovery archive so the upstream dashboard receives only supported widgets. Native backups retain the widget, year scopes, revisions, monthly budgets, and ledger history. Offline recovery uses the same conversion.

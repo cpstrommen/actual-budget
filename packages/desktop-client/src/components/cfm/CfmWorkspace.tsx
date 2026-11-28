@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
-import { listen, send } from '@actual-app/core/platform/client/connection';
+import { listen, sendCatch } from '@actual-app/core/platform/client/connection';
+import type { send } from '@actual-app/core/platform/client/connection';
 import type { CfmRecord, CfmState } from '@actual-app/core/types/models/cfm';
 
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
@@ -17,8 +18,14 @@ import { CfmLiquidity } from './CfmLiquidity';
 import { CfmObligations } from './CfmObligations';
 import { CfmOverview } from './CfmOverview';
 import { CfmReports } from './CfmReports';
-import { Field, fieldStyle, newId, today } from './ui';
+import { cfmErrorMessage, Field, fieldStyle, newId, today } from './ui';
 import type { SaveRecord } from './ui';
+
+const sendCfm: typeof send = async (name, args) => {
+  const { error, data } = await sendCatch(name, args);
+  if (error) throw error;
+  return data;
+};
 
 export type CfmSection =
   | 'summary'
@@ -43,22 +50,22 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const reportError = (value: unknown) =>
-    setError(
-      value instanceof Error
-        ? value.message
-        : typeof value === 'object' && value && 'message' in value
-          ? String(value.message)
-          : JSON.stringify(value),
-    );
+  const reportError = (value: unknown) => setError(t(cfmErrorMessage(value)));
   async function refresh() {
-    setState(await send('cfm-get-state'));
+    setState(await sendCfm('cfm-get-state'));
   }
+  const refreshOnEvent = useEffectEvent(async () => {
+    try {
+      await refresh();
+    } catch (error) {
+      reportError(error);
+    }
+  });
   useEffect(() => {
-    void refresh().catch(reportError);
+    void refreshOnEvent();
     return listen('sync-event', event => {
       if (event.type === 'applied' || event.type === 'success') {
-        void refresh().catch(reportError);
+        void refreshOnEvent();
       }
     });
   }, []);
@@ -86,7 +93,7 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
         updatedAt:
           expectedUpdatedAt || previous?.updatedAt || new Date().toISOString(),
       };
-      await send('cfm-save-record', { record });
+      await sendCfm('cfm-save-record', { record });
     });
   const overviewProps = state
     ? {
@@ -98,7 +105,7 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
         initialAccountId: searchParams.get('account') || undefined,
         setBalance: (
           input: Parameters<typeof send<'cfm-post-adjustment'>>[1],
-        ) => mutate(() => send('cfm-post-adjustment', input)),
+        ) => mutate(() => sendCfm('cfm-post-adjustment', input)),
       }
     : null;
   return (
@@ -153,7 +160,7 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
             <CfmAccounts
               {...overviewProps}
               createAccount={input =>
-                mutate(() => send('cfm-create-account', input))
+                mutate(() => sendCfm('cfm-create-account', input))
               }
             />
           )}
@@ -162,8 +169,11 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               state={state}
               asOf={asOf}
               save={save}
+              savePlan={input =>
+                mutate(() => sendCfm('cfm-save-annual-plan', input))
+              }
               remove={record =>
-                mutate(() => send('cfm-delete-record', { id: record.id }))
+                mutate(() => sendCfm('cfm-delete-record', { id: record.id }))
               }
               busy={busy}
               onError={reportError}
@@ -176,11 +186,14 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               save={save}
               busy={busy}
               onError={reportError}
+              createAsset={input =>
+                mutate(() => sendCfm('cfm-create-asset', input))
+              }
               updateSource={input =>
-                mutate(() => send('cfm-update-asset-source', input))
+                mutate(() => sendCfm('cfm-update-asset-source', input))
               }
               valueAssetAccount={input =>
-                mutate(() => send('cfm-value-asset', input))
+                mutate(() => sendCfm('cfm-value-asset', input))
               }
             />
           )}
@@ -193,8 +206,17 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               state={state}
               asOf={asOf}
               save={save}
+              ensureAccount={async input => {
+                let accountId: string | undefined;
+                await mutate(async () => {
+                  accountId = (
+                    await sendCfm('cfm-ensure-obligation-account', input)
+                  ).accountId;
+                });
+                return accountId;
+              }}
               settle={input =>
-                mutate(() => send('cfm-settle-obligation', input))
+                mutate(() => sendCfm('cfm-settle-obligation', input))
               }
               busy={busy}
               onError={reportError}
@@ -209,7 +231,7 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               project={async input => {
                 setBusy(true);
                 try {
-                  return await send('cfm-project-liquidity', input);
+                  return await sendCfm('cfm-project-liquidity', input);
                 } catch (value) {
                   reportError(value);
                   return null;
@@ -225,11 +247,11 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               asOf={asOf}
               save={save}
               remove={record =>
-                mutate(() => send('cfm-delete-record', { id: record.id }))
+                mutate(() => sendCfm('cfm-delete-record', { id: record.id }))
               }
               busy={busy}
               onError={reportError}
-              run={input => mutate(() => send('cfm-run-report', input))}
+              run={input => mutate(() => sendCfm('cfm-run-report', input))}
             />
           )}
           {section === 'automation' && (
@@ -239,7 +261,7 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               busy={busy}
               onError={reportError}
               run={resumePaused =>
-                mutate(() => send('cfm-run-automation', { resumePaused }))
+                mutate(() => sendCfm('cfm-run-automation', { resumePaused }))
               }
             />
           )}

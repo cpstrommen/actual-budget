@@ -33,6 +33,11 @@ function copyNodeRuntimeAssets() {
     name: 'copy-node-runtime-assets',
     apply: 'build' as const,
     closeBundle() {
+      // Remove stale migrations from earlier builds before staging this version.
+      fs.rmSync(path.join(distDir, 'migrations'), {
+        recursive: true,
+        force: true,
+      });
       fs.cpSync(migrationsDir, path.join(distDir, 'migrations'), {
         recursive: true,
       });

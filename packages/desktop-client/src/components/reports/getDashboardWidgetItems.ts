@@ -20,6 +20,7 @@ type GetDashboardWidgetItemsParams = {
 type DashboardWidgetMenuName =
   | 'balance-forecast-card'
   | 'budget-analysis-card'
+  | 'cfm-annual-plan-card'
   | 'calendar-card'
   | 'cash-flow-card'
   | 'crossover-card'
@@ -50,6 +51,7 @@ export function getDashboardWidgetItems({
   balanceForecastReportEnabled,
 }: GetDashboardWidgetItemsParams): MenuItem<DashboardWidgetMenuName>[] {
   const items: MenuItem<DashboardWidgetMenuName>[] = [
+    { name: 'cfm-annual-plan-card', text: t('Annual plan vs actual') },
     {
       name: 'cash-flow-card',
       text: t('Cash flow graph'),

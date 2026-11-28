@@ -4,13 +4,13 @@ Actual CFM is a personal fork of Actual Budget focused on annual planning, liqui
 
 This document records the implemented CFM workflows and their acceptance criteria. The workspace, shared financial calculations, ledger commands, report archives, application/headless scheduling, and upstream return path are implemented. The detailed requirements below remain the regression and release checklist.
 
-## Implementation Status — 2026-11-02
+## Implementation Status — 2026-11-28
 
 | Area               | Delivered implementation                                                                                                                                                                                          |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Financial position | Effective-dated classifications, separate asset/liability statement columns, residual net equity, liquidity eligibility, and manual account creation                                                              |
 | Manual balances    | Core-calculated dated adjustments, preview/stale-write check, stable request IDs, audit observations, undo, and register actions                                                                                  |
-| Annual plans       | Exact equal/custom/weighted allocations, dated items, prorated/full-month YTD, revisions, independent year copies, and explicit monthly funding                                                                   |
+| Annual plans       | Exact equal/custom/weighted allocations, dated items, prorated/full-month YTD, revisions, independent year copies, and automatic monthly funding on save                                                          |
 | Assets             | Manual/source-average/straight-line/rate/schedule policies, effective-date history, explicit modeled-history restatement, linked debt, disposal, observed versus modeled values, and scheduled ledger realization |
 | AR/AP              | Purchase/split allocation, partial/import-matched settlements, shared deposits, existing-balance itemization, explicit payable credits, non-cash write-offs/reversals, and managed-entry edit guards              |
 | Liquidity          | Daily/monthly scenarios, cards, native schedules/transfers, annual residuals, AR delay, exclusions, shortfalls, coverage, and stale-data warnings                                                                 |
@@ -21,7 +21,11 @@ This document records the implemented CFM workflows and their acceptance criteri
 
 Implementation entry points are `shared/cfm.ts`, `shared/cfm-reports.ts`, `shared/cfm-automation.ts`, `server/cfm/`, and `components/cfm/`. New financial metadata uses per-record envelopes in the existing synced `notes` table, with native ledger entries for realized balances. No CFM SQL migrations are required. [Using Actual CFM](packages/docs/docs/actual-cfm.md), the [format specification](packages/docs/docs/migration/cfm-format.md), and the [return guide](packages/docs/docs/migration/return-to-actual-budget.md) describe operation and recovery.
 
-Validation includes the full core and UI suites, focused financial/automation regressions, browser balance/report/AR workflows, browser compatibility export, and a 2,148-record unmodified upstream round trip with native and packaged offline recovery. A complete annual package renders to a paginated PDF with landscape pages for wide tables. Checks use Node 24.22.1. Live provider-authenticated calls need the user's own connections; tests exercise scheduling, retries, encrypted-access credentials, and leases without real bank data. Docker visual baselines remain a release check when Docker is available; host screenshots do not replace them.
+Validation includes the full core and UI suites, focused financial/automation regressions, browser balance/report/AR workflows, browser compatibility export, and a 2,172-record unmodified upstream round trip with native and packaged offline recovery. A complete annual package renders to a paginated PDF with landscape pages for wide tables. Checks use Node 24.22.1. Live provider-authenticated calls need the user's own connections; tests exercise scheduling, retries, encrypted-access credentials, and leases without real bank data. Docker visual baselines remain a release check when Docker is available; host screenshots do not replace them.
+
+## November workflow updates — implemented
+
+Status text uses semantic highlight colors while retaining the neutral theme. Account classification is an editable all-account table at the bottom of Balances; changes preserve effective dates and errors display readable messages. Assets have a **+** creation dialog. AR/AP setup supports existing manual tracking accounts or guided account creation. Annual plans show revision and last-revised columns, an allocation-history popup, automatic monthly funding on save, and year-specific categories. The cumulative annual expected/actual chart supports category filtering and a saved Reports widget. The upstream exporter archives the CFM-only widget and year metadata while preserving native categories, monthly amounts, transactions, and balance history.
 
 ## Requested Features
 
@@ -139,7 +143,7 @@ Implement a validated core command that calculates the difference and writes the
 
 Store a plan by year and category, with annual amount and twelve monthly allocations. Support equal distribution, custom monthly amounts/weights, and one-off expenses. Calendar years are the first version; leave room for fiscal-year starts later.
 
-Annual planning should not automatically move envelope money. Existing monthly allocation remains available, with an explicit action to apply plan amounts to monthly budgets if desired. Keep planned spending, budget funding, and actual spending visibly distinct.
+Saving or revising an annual plan replaces that category's twelve monthly budget amounts for its year, with a single undo action covering the plan and monthly allocations. Existing monthly allocation remains editable. Distinguish planned spending, budget funding, and actual spending visibly. New year-specific categories are real ledger categories with CFM year scopes; preserve their transaction history and scope metadata on export. Show revision history and cumulative expected-versus-actual charts on Planning and as a Reports widget.
 
 For a selected cutoff date, show annual plan, expected YTD, actual YTD, remaining annual allowance, and variance. Define expense variance as `actual - expected`, with a positive amount labeled over plan. Default to completed months plus a prorated current-month allocation; allow the full current-month expectation as a clearly labeled alternative. Use an actual due date for dated one-off items instead of prorating them. Refunds reduce expense actuals, transfers are excluded, and split parents must not be counted alongside their children.
 

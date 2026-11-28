@@ -37,6 +37,7 @@ export function isWidgetType(
     'spending-card',
     'crossover-card',
     'budget-analysis-card',
+    'cfm-annual-plan-card',
     'markdown-card',
     'summary-card',
     'calendar-card',

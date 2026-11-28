@@ -14,14 +14,18 @@ import {
   getAssetSourceAverage,
   getCfmRecords,
   getObligationStatus,
+  isCfmCategoryVisible,
   valueAsset,
 } from '#shared/cfm';
 import type { CfmRecord } from '#types/models/cfm';
 
 import {
   createAccount,
+  createAsset,
+  ensureObligationAccount,
   getState,
   postAdjustment,
+  saveAnnualPlan,
   saveRecord,
   settleObligation,
   updateAssetSource,
@@ -938,4 +942,242 @@ test('a source-valued property can be disposed without losing its source history
   await expect(
     updateAssetSource(await sourceUpdate('tax', 31000000, '2026-07-01')),
   ).rejects.toThrow('holding period');
+});
+
+test('annual saves replace all twelve monthly amounts, preserve revisions and undo both together', async () => {
+  const original = await saveRecord({
+    record: envelope('annual-auto', 'annual-plan', {
+      categoryId: 'tickets',
+      year: 2026,
+      amount: 120001,
+      currency: 'USD',
+      revision: 1,
+    }),
+  });
+  const amounts = () =>
+    db.all<{ month: number; amount: number }>(
+      'SELECT month,amount FROM zero_budgets WHERE category=? ORDER BY month',
+      ['tickets'],
+    );
+  const before = await amounts();
+  expect(before).toHaveLength(12);
+  expect(before.reduce((total, row) => total + row.amount, 0)).toBe(120001);
+  await withUndo(() =>
+    saveRecord({
+      record: { ...original, data: { ...original.data, amount: 240000 } },
+    }),
+  );
+  expect((await amounts()).map(row => row.amount)).toEqual(
+    Array(12).fill(20000),
+  );
+  const revised = (await getState()).records.find(
+    row => row.id === original.id,
+  )!;
+  expect(revised.data.revision).toBe(2);
+  expect(
+    (await getState()).records.some(
+      row =>
+        row.kind === 'audit' &&
+        row.data.recordId === original.id &&
+        row.data.before &&
+        typeof row.data.before === 'object' &&
+        Reflect.get(row.data.before, 'data')?.amount === 120001,
+    ),
+  ).toBe(true);
+  await undo();
+  expect(await amounts()).toEqual(before);
+  expect(
+    (await getState()).records.find(row => row.id === original.id)?.data
+      .revision,
+  ).toBe(1);
+});
+
+test('year-only categories are created with their plan and remain ordinary exportable ledger categories', async () => {
+  const input = {
+    record: {
+      id: 'year-trip',
+      kind: 'annual-plan' as const,
+      updatedAt: new Date().toISOString(),
+      data: {
+        categoryId: 'new',
+        year: 2026,
+        amount: 120000,
+        currency: 'USD',
+        revision: 1,
+      },
+    },
+    newCategory: { name: 'One-time trip', groupId: 'expenses' },
+    requestId: 'one-time-trip',
+  };
+  const record = await withUndo(() => saveAnnualPlan(input));
+  await saveAnnualPlan(input);
+  const state = await getState();
+  const categoryId = String(record.data.categoryId);
+  expect(state.categories.filter(row => row.id === categoryId)).toHaveLength(1);
+  expect(isCfmCategoryVisible(state.records, categoryId, [2026])).toBe(true);
+  expect(isCfmCategoryVisible(state.records, categoryId, [2027])).toBe(false);
+  expect(isCfmCategoryVisible(state.records, categoryId, [2025, 2026])).toBe(
+    true,
+  );
+  const exported = await exportForActualBudget();
+  const target = await sqlite.openDatabase(
+    Buffer.from(safeUnzip(exported.data)['db.sqlite']!),
+  );
+  try {
+    expect(
+      sqlite.runQuery(
+        target,
+        'SELECT name FROM categories WHERE id=?',
+        [categoryId],
+        true,
+      ),
+    ).toMatchObject([{ name: 'One-time trip' }]);
+    expect(
+      sqlite.runQuery(
+        target,
+        'SELECT SUM(amount) as amount FROM zero_budgets WHERE category=?',
+        [categoryId],
+        true,
+      ),
+    ).toMatchObject([{ amount: 120000 }]);
+  } finally {
+    sqlite.closeDatabase(target);
+  }
+  expect(
+    new TextDecoder().decode(
+      safeUnzip(exported.archive)['cfm-records-and-audit.json'],
+    ),
+  ).toContain('category-scope');
+  await undo();
+  expect((await getState()).categories.some(row => row.id === categoryId)).toBe(
+    false,
+  );
+});
+
+test('quick asset creation retries safely and undoes its account, value and policy together', async () => {
+  const input = {
+    name: 'New house',
+    kind: 'asset' as const,
+    initialBalance: 30000000,
+    date: '2026-01-01',
+    currency: 'USD',
+    method: 'source-average' as const,
+    requestId: 'quick-house',
+  };
+  const created = await withUndo(() => createAsset(input));
+  expect(await createAsset(input)).toEqual(created);
+  const state = await getState();
+  expect(
+    getCfmRecords(state.records, 'asset').find(
+      row => row.id === created.assetId,
+    )?.data.policy.method,
+  ).toBe('source-average');
+  expect(
+    getAccountBalances(state.transactions, '2026-01-01')[created.accountId],
+  ).toBe(30000000);
+  await undo();
+  expect(
+    (await getState()).accounts.some(row => row.id === created.accountId),
+  ).toBe(false);
+});
+
+test('AR/AP setup reuses a manual account without changing its history or creates a new zero-balance account', async () => {
+  await account('existing-ar');
+  await db.insertTransaction({
+    id: 'old-ar',
+    account: 'existing-ar',
+    date: '2025-01-01',
+    amount: 15000,
+  });
+  await ensureObligationAccount({
+    accountId: 'existing-ar',
+    direction: 'receivable',
+    date: '2026-01-01',
+    currency: 'USD',
+    requestId: 'reuse-ar',
+  });
+  const created = await ensureObligationAccount({
+    name: 'Amounts payable',
+    direction: 'payable',
+    date: '2026-01-01',
+    currency: 'USD',
+    requestId: 'create-ap',
+  });
+  const state = await getState();
+  expect(
+    getAccountBalances(state.transactions, '2026-01-01')['existing-ar'],
+  ).toBe(15000);
+  expect(
+    state.transactions.filter(row => row.account === created.accountId),
+  ).toHaveLength(0);
+  expect(
+    getCfmRecords(state.records, 'classification').find(
+      row => row.data.accountId === created.accountId,
+    )?.data.kind,
+  ).toBe('payable');
+});
+
+test('editing an account classification preserves dates and rejects conflicting duplicate rows', async () => {
+  await account('classify-me', false);
+  const original = await saveRecord({
+    record: envelope('first-class', 'classification', {
+      accountId: 'classify-me',
+      kind: 'cash',
+      effectiveDate: '2026-01-01',
+      currency: 'USD',
+      isLiquid: true,
+    }),
+  });
+  await saveRecord({
+    record: { ...original, data: { ...original.data, restricted: true } },
+  });
+  await expect(
+    saveRecord({
+      record: envelope('duplicate-class', 'classification', original.data),
+    }),
+  ).rejects.toThrow('already exists');
+  await saveRecord({
+    record: envelope('later-class', 'classification', {
+      ...original.data,
+      effectiveDate: '2026-02-01',
+      isLiquid: false,
+    }),
+  });
+  expect(
+    getCfmRecords((await getState()).records, 'classification'),
+  ).toHaveLength(2);
+});
+
+test('CFM chart widgets are archived for upstream while balances and native categories remain intact', async () => {
+  await db.insertWithSchema('dashboard', {
+    id: 'annual-widget',
+    type: 'cfm-annual-plan-card',
+    width: 4,
+    height: 3,
+    x: 0,
+    y: 0,
+    meta: JSON.stringify({ year: 2026 }),
+    dashboard_page_id: 'default',
+  });
+  const exported = await exportForActualBudget();
+  const target = await sqlite.openDatabase(
+    Buffer.from(safeUnzip(exported.data)['db.sqlite']!),
+  );
+  try {
+    expect(
+      sqlite.runQuery(
+        target,
+        "SELECT id FROM dashboard WHERE type='cfm-annual-plan-card'",
+        [],
+        true,
+      ),
+    ).toHaveLength(0);
+  } finally {
+    sqlite.closeDatabase(target);
+  }
+  expect(
+    new TextDecoder().decode(
+      safeUnzip(exported.archive)['cfm-records-and-audit.json'],
+    ),
+  ).toContain('annual-widget');
 });

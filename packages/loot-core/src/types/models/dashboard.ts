@@ -365,7 +365,13 @@ export type AgeOfMoneyWidget = AbstractWidget<
   } | null
 >;
 
+export type CfmAnnualPlanWidget = AbstractWidget<
+  'cfm-annual-plan-card',
+  { year?: number; categoryId?: string } | null
+>;
+
 type SpecializedWidget =
+  | CfmAnnualPlanWidget
   | NetWorthWidget
   | CashFlowWidget
   | SpendingWidget

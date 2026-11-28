@@ -29,6 +29,7 @@ import { q } from '#shared/query';
 import type { TransactionEntity } from '#types/models';
 import type {
   CfmAccountKind,
+  CfmAnnualPlan,
   CfmAsset,
   CfmAssetSourceUpdate,
   CfmAssetSourceUpdateResult,
@@ -168,7 +169,13 @@ export async function saveRecord({
 }: {
   record: CfmRecord;
 }): Promise<CfmRecord> {
-  const state = await getState();
+  return saveRecordInState(record, await getState());
+}
+
+async function saveRecordInState(
+  record: CfmRecord,
+  state: CfmState,
+): Promise<CfmRecord> {
   validateCfmRecord(record, state);
   if (
     record.kind === 'audit' ||
@@ -229,7 +236,26 @@ export async function saveRecord({
       'Reverse an obligation before changing its original financial terms',
     );
   }
-  const next: CfmRecord = { ...record, updatedAt: new Date().toISOString() };
+  if (
+    record.kind === 'classification' &&
+    state.records.some(
+      item =>
+        item.id !== record.id &&
+        item.kind === 'classification' &&
+        item.data.accountId === record.data.accountId &&
+        item.data.effectiveDate === record.data.effectiveDate,
+    )
+  ) {
+    throw new Error(
+      'A classification already exists for this account and date. Refresh and edit that row.',
+    );
+  }
+  const next: CfmRecord = {
+    ...record,
+    updatedAt: new Date(
+      Math.max(Date.now(), Date.parse(previous?.updatedAt ?? '') + 1 || 0),
+    ).toISOString(),
+  };
   if (next.kind === 'asset') {
     const typed = getCfmRecords([next], 'asset')[0]!;
     const account = state.accounts.find(
@@ -304,6 +330,32 @@ export async function saveRecord({
       await bookObligation(next, state);
     }
     await writeRecord(next);
+    if (next.kind === 'annual-plan') {
+      const plan = getCfmRecords([next], 'annual-plan')[0]!;
+      const allocations = allocateAnnualPlan(plan.data);
+      for (let index = 0; index < 12; index++) {
+        await setBudget({
+          category: plan.data.categoryId,
+          month: `${plan.data.year}-${String(index + 1).padStart(2, '0')}`,
+          amount: allocations[index],
+        });
+      }
+      const scope = getCfmRecords(state.records, 'category-scope').find(
+        item => item.data.categoryId === plan.data.categoryId,
+      );
+      if (scope && !scope.data.years.includes(plan.data.year)) {
+        await writeRecord({
+          ...scope,
+          updatedAt: next.updatedAt,
+          data: { ...scope.data, years: [...scope.data.years, plan.data.year] },
+        });
+      }
+      await appendAudit('annual-plan-applied-to-envelopes', {
+        planId: next.id,
+        revision: plan.data.revision,
+        allocations,
+      });
+    }
     await appendAudit(previous ? 'record-updated' : 'record-created', {
       recordId: record.id,
       before: previous || null,
@@ -311,6 +363,241 @@ export async function saveRecord({
     });
   });
   return next;
+}
+
+function stagedTrackingAccount(
+  id: string,
+  name: string,
+): CfmState['accounts'][number] {
+  return {
+    id,
+    name,
+    offbudget: 1,
+    closed: 0,
+    sort_order: 0,
+    last_reconciled: null,
+    tombstone: 0,
+    account_group_id: null,
+    account_id: null,
+    bank: null,
+    bankName: null,
+    bankId: null,
+    mask: null,
+    official_name: null,
+    balance_current: null,
+    balance_available: null,
+    balance_limit: null,
+    account_sync_source: null,
+    last_sync: null,
+    bank_sync_status: null,
+  };
+}
+
+export async function createAsset(
+  options: CreateCfmAccountOptions & { method: 'manual' | 'source-average' },
+) {
+  const requestId = options.requestId || uuidv4();
+  requireRequestId(requestId);
+  const request = { operation: 'create-asset', ...options, requestId };
+  const prior = await priorOperation(requestId, request);
+  if (
+    prior &&
+    typeof prior.accountId === 'string' &&
+    typeof prior.assetId === 'string'
+  ) {
+    return { accountId: prior.accountId, assetId: prior.assetId };
+  }
+  const state = await getState();
+  let result: { accountId: string; assetId: string };
+  await batchMessages(async () => {
+    const { accountId } = await createAccount({
+      ...options,
+      kind: 'asset',
+      requestId: 'asset-' + uuidv5(requestId, uuidv5.URL),
+    });
+    const assetId = `asset:${accountId}`;
+    await saveRecordInState(
+      {
+        id: assetId,
+        kind: 'asset',
+        updatedAt: new Date().toISOString(),
+        data: {
+          accountId,
+          name: options.name.trim(),
+          currency: options.currency,
+          acquisitionDate: options.date,
+          acquisitionValue: options.initialBalance,
+          policy: { method: options.method, effectiveDate: options.date },
+        },
+      },
+      {
+        ...state,
+        accounts: [
+          ...state.accounts,
+          stagedTrackingAccount(accountId, options.name),
+        ],
+      },
+    );
+    result = { accountId, assetId };
+    await completeOperation(requestId, request, result);
+  });
+  return result!;
+}
+
+export async function ensureObligationAccount(input: {
+  accountId?: string;
+  name?: string;
+  direction: 'receivable' | 'payable';
+  date: string;
+  currency: string;
+  requestId: string;
+}) {
+  requireRequestId(input.requestId);
+  assertCfmDate(input.date);
+  if (!['receivable', 'payable'].includes(input.direction)) {
+    throw new Error('Invalid obligation direction');
+  }
+  const request = { operation: 'ensure-control-account', ...input };
+  const prior = await priorOperation(input.requestId, request);
+  if (prior && typeof prior.accountId === 'string') {
+    return { accountId: prior.accountId };
+  }
+  const state = await getState();
+  let accountId = input.accountId;
+  await batchMessages(async () => {
+    if (!accountId) {
+      accountId = (
+        await createAccount({
+          name: input.name ?? '',
+          kind: input.direction,
+          initialBalance: 0,
+          date: input.date,
+          currency: input.currency,
+          requestId: 'control-' + uuidv5(input.requestId, uuidv5.URL),
+        })
+      ).accountId;
+      // createAccount already stages the matching classification.
+      validateCfmRecord(
+        {
+          id: 'validate-control',
+          kind: 'classification',
+          updatedAt: new Date().toISOString(),
+          data: {
+            accountId,
+            kind: input.direction,
+            effectiveDate: input.date,
+            currency: input.currency,
+            isLiquid: false,
+          },
+        },
+        {
+          ...state,
+          accounts: [
+            ...state.accounts,
+            stagedTrackingAccount(accountId, input.name ?? ''),
+          ],
+        },
+      );
+    } else {
+      const account = state.accounts.find(item => item.id === accountId);
+      if (
+        !account?.offbudget ||
+        account.closed ||
+        account.bank ||
+        account.account_sync_source
+      ) {
+        throw new Error('Choose an open manual off-budget control account');
+      }
+      const existing = getCfmRecords(state.records, 'classification').find(
+        item =>
+          item.data.accountId === accountId &&
+          item.data.effectiveDate === input.date,
+      );
+      await saveRecordInState(
+        {
+          id: existing?.id ?? `classification:${accountId}:${input.date}`,
+          kind: 'classification',
+          updatedAt: existing?.updatedAt ?? new Date().toISOString(),
+          data: {
+            accountId,
+            kind: input.direction,
+            effectiveDate: input.date,
+            currency: input.currency,
+            isLiquid: false,
+            liabilityTerm: 'current',
+          },
+        },
+        state,
+      );
+    }
+    await completeOperation(input.requestId, request, { accountId });
+  });
+  return { accountId: accountId! };
+}
+
+export type SaveAnnualPlanInput = {
+  record: CfmRecord<CfmAnnualPlan>;
+  newCategory?: { name: string; groupId: string };
+  requestId: string;
+};
+
+/** Creating a real category, its year scope, plan and monthly budgets is one undo action. */
+export async function saveAnnualPlan(
+  input: SaveAnnualPlanInput,
+): Promise<CfmRecord> {
+  requireRequestId(input.requestId);
+  if (input.record.kind !== 'annual-plan') {
+    throw new Error('An annual plan is required');
+  }
+  const request = { operation: 'save-annual-plan', ...input };
+  if (await priorOperation(input.requestId, request)) {
+    const record = await readRecord(input.record.id);
+    if (!record) throw new Error('Annual plan no longer exists');
+    return record;
+  }
+  const category = input.newCategory;
+  if (category) {
+    if (!category.name.trim()) throw new Error('A category name is required');
+    const group = await db.first<{ id: string }>(
+      'SELECT id FROM category_groups WHERE id = ? AND tombstone = 0 AND is_income = 0',
+      [category.groupId],
+    );
+    if (!group) throw new Error('Select an expense category group');
+  }
+  const state = await getState();
+  let result: CfmRecord;
+  await batchMessages(async () => {
+    const record = { ...input.record, data: { ...input.record.data } };
+    if (category) {
+      const categoryId = `cfm-category-${input.requestId}`;
+      await db.insertCategory({
+        id: categoryId,
+        name: category.name.trim(),
+        cat_group: category.groupId,
+        is_income: 0,
+        hidden: 0,
+      });
+      record.data.categoryId = categoryId;
+      state.categories = [
+        ...state.categories,
+        {
+          id: categoryId,
+          name: category.name.trim(),
+          group: category.groupId,
+          is_income: false,
+        },
+      ];
+      await writeRecord({
+        id: `category-scope:${categoryId}`,
+        kind: 'category-scope',
+        data: { categoryId, years: [record.data.year] },
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    result = await saveRecordInState(record, state);
+    await completeOperation(input.requestId, request, { recordId: result.id });
+  });
+  return result!;
 }
 
 export async function deleteRecord({ id }: { id: string }): Promise<void> {
@@ -1210,8 +1497,11 @@ export type CfmHandlers = {
   'cfm-apply-annual-plan': typeof applyAnnualPlan;
   'cfm-get-state': typeof getState;
   'cfm-save-record': typeof saveRecord;
+  'cfm-save-annual-plan': typeof saveAnnualPlan;
   'cfm-delete-record': typeof deleteRecord;
   'cfm-create-account': typeof createAccount;
+  'cfm-create-asset': typeof createAsset;
+  'cfm-ensure-obligation-account': typeof ensureObligationAccount;
   'cfm-post-adjustment': typeof postAdjustment;
   'cfm-value-asset': typeof valueAssetAccount;
   'cfm-update-asset-source': typeof updateAssetSource;
@@ -1227,8 +1517,14 @@ app.method('cfm-get-state', getState);
 app.method('cfm-project-liquidity', projectCfmLiquidity);
 app.method('cfm-export-upstream', exportForActualBudget);
 app.method('cfm-save-record', mutator(undoable(saveRecord)));
+app.method('cfm-save-annual-plan', mutator(undoable(saveAnnualPlan)));
 app.method('cfm-delete-record', mutator(undoable(deleteRecord)));
 app.method('cfm-create-account', mutator(undoable(createAccount)));
+app.method('cfm-create-asset', mutator(undoable(createAsset)));
+app.method(
+  'cfm-ensure-obligation-account',
+  mutator(undoable(ensureObligationAccount)),
+);
 app.method('cfm-post-adjustment', mutator(undoable(postAdjustment)));
 app.method('cfm-value-asset', mutator(undoable(valueAssetAccount)));
 app.method('cfm-update-asset-source', mutator(undoable(updateAssetSource)));
