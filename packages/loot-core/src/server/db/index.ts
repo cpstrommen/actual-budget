@@ -147,7 +147,11 @@ export function execQuery(sql: string) {
 // This manages an LRU cache of prepared query statements. This is
 // only needed in hot spots when you are running lots of queries.
 let _queryCache = new LRUCache<string, Statement>({ max: 100 });
+let queryCacheGeneration = 0;
 export function cache(sql: string) {
+  if (sqlite.getDatabaseGeneration(db) !== queryCacheGeneration) {
+    resetQueryCache();
+  }
   const cached = _queryCache.get(sql);
   if (cached) {
     return cached;
@@ -159,6 +163,7 @@ export function cache(sql: string) {
 }
 
 function resetQueryCache() {
+  queryCacheGeneration = db ? sqlite.getDatabaseGeneration(db) : 0;
   _queryCache = new LRUCache<string, Statement>({ max: 100 });
 }
 

@@ -27,6 +27,10 @@ Validation includes the full core and UI suites, focused financial/automation re
 
 Status text uses semantic highlight colors while retaining the neutral theme. Account classification is an editable all-account table at the bottom of Balances; changes preserve effective dates and errors display readable messages. Assets have a **+** creation dialog. AR/AP setup supports existing manual tracking accounts or guided account creation. Annual plans show revision and last-revised columns, an allocation-history popup, automatic monthly funding on save, and year-specific categories. The cumulative annual expected/actual chart supports category filtering and a saved Reports widget. The upstream exporter archives the CFM-only widget and year metadata while preserving native categories, monthly amounts, transactions, and balance history.
 
+### Follow-up editing and save fixes — implemented
+
+Classification drafts are owned by the account table and submitted in one validated, undoable batch through **Save all classifications** buttons above and below the table. Asset/account creation and the complete valuation policy share one dialog. Annual items use add/edit dialogs, a January–December allocation table, dated expense rows with notes, and previous/next year buttons around a year dropdown. Dated notes use the existing open CFM metadata/audit formats. Browser database exports advance a connection generation so the prepared-query cache is rebuilt before later reads or writes; this prevents stale statements from breaking subsequent edits or recovery exports.
+
 ## Requested Features
 
 ### WIP: calculated credit-card auto-payments

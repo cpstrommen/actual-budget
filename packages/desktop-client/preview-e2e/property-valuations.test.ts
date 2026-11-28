@@ -17,18 +17,11 @@ test('property source links and manual estimates determine a persistent averaged
   const app = page.frameLocator('#app');
   const sidebar = app.getByTestId('sidebar-primary-buttons');
   await sidebar.getByRole('link', { name: 'Balances', exact: true }).click();
-  await app
-    .getByLabel('Account name', { exact: true })
-    .fill('Source-valued home');
-  await app.getByLabel('Account type', { exact: true }).selectOption('asset');
-  await app.getByLabel('Opening balance', { exact: true }).fill('300000');
-  await app
-    .getByRole('button', { name: 'Create tracking account', exact: true })
-    .click();
   await sidebar.getByRole('link', { name: 'Assets', exact: true }).click();
+  await app.getByRole('button', { name: 'Add asset', exact: true }).click();
   await app
-    .getByLabel('Asset account', { exact: true })
-    .selectOption({ label: 'Source-valued home' });
+    .getByLabel('Asset name', { exact: true })
+    .fill('Source-valued home');
   await app.getByLabel('Acquisition date', { exact: true }).fill('2026-10-31');
   await app.getByLabel('Acquisition value', { exact: true }).fill('300000');
   await app

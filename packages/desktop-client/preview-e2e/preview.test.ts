@@ -53,15 +53,20 @@ test('sample preview supports the financial navigation, shared categories, theme
   await sidebar.getByRole('link', { name: 'Balances', exact: true }).click();
   await expect(app.getByLabel('Manual account', { exact: true })).toBeVisible();
   await expect(
-    app.getByRole('button', { name: 'Create tracking account' }),
+    app.getByRole('link', { name: 'Add an asset and its tracking account' }),
   ).toBeVisible();
   await sidebar.getByRole('link', { name: 'Assets', exact: true }).click();
+  await app.getByRole('button', { name: 'Add asset', exact: true }).click();
   await expect(
     app.getByRole('option', {
       name: 'Straight-line depreciation / amortization',
       exact: true,
     }),
   ).toHaveCount(1);
+  await app
+    .getByRole('dialog', { name: 'Add asset', exact: true })
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
   await sidebar
     .getByRole('link', { name: 'Accounts receivable', exact: true })
     .click();
@@ -89,6 +94,9 @@ test('sample preview supports the financial navigation, shared categories, theme
   // Re-enter to load the same category IDs used by the native monthly budget.
   await sidebar.getByRole('link', { name: 'Summary', exact: true }).click();
   await sidebar.getByRole('link', { name: 'Planning', exact: true }).click();
+  await app
+    .getByRole('button', { name: 'Add annual plan item', exact: true })
+    .click();
   await app.getByLabel('Category', { exact: true }).selectOption(categoryId);
   await app.getByLabel('Annual amount', { exact: true }).fill('1200');
   await app
@@ -128,9 +136,21 @@ test('sample preview supports the financial navigation, shared categories, theme
   await expect(
     app.getByRole('row').filter({ hasText: 'Renamed shared category' }),
   ).toContainText('1,200.00');
+  await app
+    .getByRole('row')
+    .filter({ hasText: 'Renamed shared category' })
+    .getByRole('button', { name: 'Edit', exact: true })
+    .click();
+  const renamedEditor = app.getByRole('dialog', {
+    name: 'Edit annual plan item',
+    exact: true,
+  });
   await expect(
-    app.getByLabel('Category', { exact: true }).locator('option:checked'),
-  ).not.toHaveText('Shared category preview');
+    renamedEditor.getByLabel('Category', { exact: true }),
+  ).toHaveValue('Renamed shared category');
+  await renamedEditor
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
 
   await sidebar.getByRole('link', { name: 'Reports', exact: true }).click();
   await expect(app.locator('[data-cfm-workspace]')).toHaveCount(0);

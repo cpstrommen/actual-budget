@@ -12,23 +12,23 @@ test('account rows, asset creation, AR setup, annual revisions and a report widg
   const frame = page.frames()[1];
   await sidebar.getByRole('link', { name: 'Balances', exact: true }).click();
   await app.getByLabel('Checking: Restricted funds', { exact: true }).check();
-  const row = app.getByRole('row').filter({
-    has: app.getByLabel('Checking: Classification', { exact: true }),
-  });
-  await row
-    .getByRole('button', { name: 'Save classification', exact: true })
+  await app
+    .getByRole('button', { name: 'Save all classifications', exact: true })
+    .first()
     .click();
   await expect(app.getByRole('alert')).toHaveCount(0);
   await app.getByLabel('Checking: Payment day', { exact: true }).fill('32');
-  await row
-    .getByRole('button', { name: 'Save classification', exact: true })
+  await app
+    .getByRole('button', { name: 'Save all classifications', exact: true })
+    .first()
     .click();
   await expect(app.getByRole('alert')).toContainText(
     'Payment and statement days must be between 1 and 31',
   );
   await app.getByLabel('Checking: Payment day', { exact: true }).fill('');
-  await row
-    .getByRole('button', { name: 'Save classification', exact: true })
+  await app
+    .getByRole('button', { name: 'Save all classifications', exact: true })
+    .first()
     .click();
   await expect(app.getByRole('alert')).toHaveCount(0);
   expect(
@@ -58,9 +58,11 @@ test('account rows, asset creation, AR setup, annual revisions and a report widg
   await assetDialog
     .getByLabel('Asset name', { exact: true })
     .fill('Browser home');
-  await assetDialog.getByLabel('Asset value', { exact: true }).fill('250000');
   await assetDialog
-    .getByRole('button', { name: 'Create asset', exact: true })
+    .getByLabel('Acquisition value', { exact: true })
+    .fill('250000');
+  await assetDialog
+    .getByRole('button', { name: 'Save asset', exact: true })
     .click();
   await expect(assetDialog).toHaveCount(0);
   await expect(
@@ -98,7 +100,10 @@ test('account rows, asset creation, AR setup, annual revisions and a report widg
   ).toBeVisible();
   await sidebar.getByRole('link', { name: 'Planning', exact: true }).click();
   // The native report test clock is January 2017.
-  await app.getByLabel('Year', { exact: true }).fill('2017');
+  await app.getByLabel('Year', { exact: true }).selectOption('2017');
+  await app
+    .getByRole('button', { name: 'Add annual plan item', exact: true })
+    .click();
   await app.getByLabel('Category', { exact: true }).selectOption('__new__');
   await app
     .getByLabel('New category name', { exact: true })
@@ -111,7 +116,7 @@ test('account rows, asset creation, AR setup, annual revisions and a report widg
   await expect(planRow).toContainText('1,200.00');
   await planRow.getByRole('button', { name: 'Edit', exact: true }).click();
   await app.getByLabel('Annual amount', { exact: true }).fill('2400');
-  await app.getByRole('button', { name: 'Save revision', exact: true }).click();
+  await app.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(planRow).toContainText('2,400.00');
   expect(
     await frame.evaluate(async () => {
@@ -145,18 +150,25 @@ test('account rows, asset creation, AR setup, annual revisions and a report widg
     }),
   ).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('annual-planning.png') });
-  await app.getByLabel('Year', { exact: true }).fill('2018');
+  await app.getByLabel('Year', { exact: true }).selectOption('2018');
+  await app
+    .getByRole('button', { name: 'Add annual plan item', exact: true })
+    .click();
   await expect(
     app
       .getByLabel('Category', { exact: true })
       .getByRole('option', { name: 'Browser year only', exact: true }),
   ).toHaveCount(0);
-  await app.getByLabel('Year', { exact: true }).fill('2017');
+  await app
+    .getByRole('dialog', { name: 'Add annual plan item', exact: true })
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
+  await app.getByLabel('Year', { exact: true }).selectOption('2017');
   await sidebar.getByRole('link', { name: 'Reports', exact: true }).click();
   const widgets = app
     .getByTestId('reports-overview')
     .locator('.react-grid-item');
-  await expect(widgets.first()).toBeVisible();
+  await expect(widgets.first()).toBeVisible({ timeout: 20000 });
   const beforeCount = await widgets.count();
   await app
     .getByRole('button', { name: 'Add new widget', exact: true })

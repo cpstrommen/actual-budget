@@ -72,3 +72,7 @@ A source reading or retirement can create an ordinary non-cash account adjustmen
 `category-scope` note envelopes identify a native category and the years in which its budget row is visible. Native category and transaction identifiers remain unchanged. Plan saves write the twelve native monthly budget amounts, and revision audit envelopes retain earlier amounts. Explicitly copying a scoped category's plan adds the destination year to its scope.
 
 The `cfm-annual-plan-card` dashboard widget stores its selected year and category in native dashboard metadata. The upstream exporter moves this CFM-only widget to `cfmDashboardWidgets` in the open JSON recovery archive so the upstream dashboard receives only supported widgets. Native backups retain the widget, year scopes, revisions, monthly budgets, and ledger history. Offline recovery uses the same conversion.
+
+## Dated annual expense descriptions
+
+An annual plan's `datedAmounts` entries may include an optional `notes` string alongside `date` and integer-minor-unit `amount`. These descriptions are included in synced CFM records, revision audits, native backups, and the JSON/CSV recovery archive. Monthly budget amounts remain native upstream-compatible allocations; descriptions do not create cash transactions or change the upstream schema.

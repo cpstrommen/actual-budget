@@ -5,7 +5,6 @@ import { Button } from '@actual-app/components/button';
 import {
   getAnnualPlanPerformance,
   getCfmRecords,
-  isCfmCategoryVisible,
   validateCfmRecord,
 } from '@actual-app/core/shared/cfm';
 import type {
@@ -16,9 +15,10 @@ import type {
 import { addYears, format, parseISO } from 'date-fns';
 
 import { Link } from '#components/common/Link';
-import { useCategories } from '#hooks/useCategories';
 
 import { CfmAnnualChart } from './CfmAnnualChart';
+import { CfmAnnualPlanEditor } from './CfmAnnualPlanEditor';
+import type { SaveAnnualPlan } from './CfmAnnualPlanEditor';
 import { CfmDialog } from './CfmDialog';
 import { isAnnualPlan } from './records';
 import {
@@ -26,14 +26,10 @@ import {
   Cell,
   Choice,
   DataTable,
-  Field,
-  fieldStyle,
   gridStyle,
   Money,
   moneyInput,
-  newId,
   Panel,
-  parseMoney,
 } from './ui';
 import type { DeleteRecord, SaveRecord } from './ui';
 
@@ -41,14 +37,12 @@ type Props = {
   state: CfmState;
   asOf: string;
   save: SaveRecord;
-  savePlan: (input: {
-    record: CfmRecord<CfmAnnualPlan>;
-    newCategory?: { name: string; groupId: string };
-    requestId: string;
-  }) => Promise<boolean>;
+  savePlan: SaveAnnualPlan;
   remove: DeleteRecord;
   busy: boolean;
   onError: (error: unknown) => void;
+  error?: string;
+  clearError?: () => void;
 };
 export function CfmAnnualPlanning({
   state,
@@ -58,111 +52,50 @@ export function CfmAnnualPlanning({
   remove,
   busy,
   onError,
+  error,
+  clearError,
 }: Props) {
   const { t } = useTranslation();
-  const { data: categoryData } = useCategories();
-  const groups = categoryData?.grouped.filter(group => !group.is_income) ?? [];
-  const [newCategoryName, setNewCategoryName] = useState('');
-  const [categoryGroup, setCategoryGroup] = useState('');
-  const [planId, setPlanId] = useState(newId);
-  const [operationId, setOperationId] = useState(newId);
-  const [history, setHistory] = useState<CfmRecord<CfmAnnualPlan> | null>(null);
   const [year, setYear] = useState(asOf.slice(0, 4));
-  const [categoryId, setCategoryId] = useState('');
-  const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState<'equal' | 'monthly' | 'weighted'>(
-    'equal',
-  );
-  const [monthly, setMonthly] = useState('');
-  const [dated, setDated] = useState('');
-  const [notes, setNotes] = useState('');
-  const [editing, setEditing] = useState<CfmRecord<CfmAnnualPlan> | null>(null);
   const [fullMonth, setFullMonth] = useState(false);
+  const [history, setHistory] = useState<CfmRecord<CfmAnnualPlan> | null>(null);
+  const [editor, setEditor] = useState<{
+    record?: CfmRecord<CfmAnnualPlan>;
+    year: number;
+  } | null>(null);
   const plans = state.records
     .filter(isAnnualPlan)
     .filter(record => record.data.year === Number(year));
-  function edit(record: CfmRecord<CfmAnnualPlan>) {
-    setEditing(record);
-    setYear(String(record.data.year));
-    setCategoryId(record.data.categoryId);
-    setAmount(moneyInput(record.data.amount));
-    setMethod(record.data.allocationMethod ?? 'equal');
-    setMonthly(
-      record.data.allocationMethod === 'weighted'
-        ? (record.data.monthlyWeights?.join(', ') ?? '')
-        : (record.data.monthlyAmounts?.map(moneyInput).join(', ') ?? ''),
-    );
-    setDated(
-      record.data.datedAmounts
-        ?.map(item => `${item.date}=${moneyInput(item.amount)}`)
-        .join('\n') ?? '',
-    );
-    setNotes(record.data.notes ?? '');
-  }
-  async function submit() {
-    try {
-      const allocation = monthly
-        .split(',')
-        .map(value => value.trim())
-        .filter(Boolean);
-      const data: CfmAnnualPlan = {
-        year: Number(year),
-        categoryId,
-        amount: parseMoney(amount),
-        currency: state.currency,
-        revision: (editing?.data.revision ?? 0) + 1,
-        allocationMethod: method,
-        notes,
-        ...(method === 'monthly'
-          ? { monthlyAmounts: allocation.map(parseMoney) }
-          : {}),
-        ...(method === 'weighted'
-          ? { monthlyWeights: allocation.map(Number) }
-          : {}),
-        datedAmounts: dated
-          .split('\n')
-          .filter(line => line.trim())
-          .map(line => {
-            const [date, value] = line.split('=');
-            return {
-              date: date.trim(),
-              amount: parseMoney(value?.trim() ?? ''),
-            };
-          }),
-      };
-      const success =
-        categoryId === '__new__'
-          ? await savePlan({
-              record: {
-                id: planId,
-                kind: 'annual-plan',
-                updatedAt: `${asOf}T00:00:00.000Z`,
-                data,
-              },
-              newCategory: {
-                name: newCategoryName,
-                groupId: categoryGroup || groups[0]?.id || '',
-              },
-              requestId: operationId,
-            })
-          : await save('annual-plan', data, editing?.id, editing?.updatedAt);
-      if (success) {
-        setPlanId(newId());
-        setOperationId(newId());
-        setNewCategoryName('');
-        setCategoryId('');
-        setEditing(null);
-        setAmount('');
-        setMonthly('');
-        setDated('');
-        setNotes('');
-      }
-    } catch (error) {
-      onError(error);
-    }
-  }
+  const options = [
+    ...new Set([
+      ...Array.from(
+        { length: 41 },
+        (_, index) => Number(asOf.slice(0, 4)) - 10 + index,
+      ),
+      ...state.records.filter(isAnnualPlan).map(record => record.data.year),
+      Number(year) - 1,
+      Number(year),
+      Number(year) + 1,
+    ]),
+  ]
+    .filter(value => value >= 1000 && value <= 9998)
+    .sort((a, b) => a - b)
+    .map(value => [String(value), String(value)] satisfies [string, string]);
   return (
     <>
+      {editor && (
+        <CfmAnnualPlanEditor
+          state={state}
+          year={editor.year}
+          record={editor.record}
+          asOf={asOf}
+          busy={busy}
+          error={error}
+          save={savePlan}
+          close={() => setEditor(null)}
+          onError={onError}
+        />
+      )}
       {history && (
         <CfmDialog
           title={t('Annual plan revision history')}
@@ -217,6 +150,7 @@ export function CfmAnnualPlanning({
           </DataTable>
         </CfmDialog>
       )}
+
       <Panel title={t('Annual plan and year-to-date performance')}>
         <p>
           <Trans>
@@ -227,16 +161,30 @@ export function CfmAnnualPlanning({
           </Link>
         </p>
         <div style={gridStyle}>
-          <Field label={t('Year')}>
-            <input
-              style={fieldStyle}
-              type="number"
-              min={1900}
-              max={9999}
-              value={year}
-              onChange={event => setYear(event.target.value)}
-            />
-          </Field>
+          <div style={{ display: 'flex', alignItems: 'end', gap: 8 }}>
+            <Button
+              aria-label={t('Previous year')}
+              isDisabled={Number(year) <= 1000 || busy}
+              onPress={() => setYear(String(Number(year) - 1))}
+            >
+              ←
+            </Button>
+            <div style={{ flex: 1 }}>
+              <Choice
+                label={t('Year')}
+                value={year}
+                onChange={setYear}
+                options={options}
+              />
+            </div>
+            <Button
+              aria-label={t('Next year')}
+              isDisabled={Number(year) >= 9998 || busy}
+              onPress={() => setYear(String(Number(year) + 1))}
+            >
+              →
+            </Button>
+          </div>
           <label>
             <input
               type="checkbox"
@@ -248,9 +196,9 @@ export function CfmAnnualPlanning({
         </div>
         <p>
           <Trans>
-            Saving or revising a plan updates this category's twelve monthly
-            budget amounts for the selected year. Positive expense variance
-            means over plan. Refunds reduce actual spending.
+            Saving an item updates its twelve monthly budget amounts for this
+            year. Positive expense variance means over plan. Refunds reduce
+            actual spending.
           </Trans>
         </p>
         <DataTable
@@ -308,7 +256,12 @@ export function CfmAnnualPlanning({
                   <Money amount={performance.remaining} />
                 </Cell>
                 <Cell>
-                  <Action onPress={() => edit(record)}>
+                  <Action
+                    onPress={() => {
+                      clearError?.();
+                      setEditor({ record, year: record.data.year });
+                    }}
+                  >
                     <Trans>Edit</Trans>
                   </Action>
                   <Action
@@ -351,162 +304,21 @@ export function CfmAnnualPlanning({
             );
           })}
         </DataTable>
+        <p>
+          <Button
+            variant="primary"
+            isDisabled={busy}
+            onPress={() => {
+              clearError?.();
+              setEditor({ year: Number(year) });
+            }}
+          >
+            <Trans>Add annual plan item</Trans>
+          </Button>
+        </p>
       </Panel>
       <Panel title={t('Annual expected vs actual')}>
         <CfmAnnualChart state={state} year={Number(year)} asOf={asOf} />
-      </Panel>
-      <Panel
-        title={editing ? t('Revise annual plan') : t('Create annual plan')}
-      >
-        <form
-          onSubmit={event => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <fieldset
-            disabled={busy}
-            style={{ border: 0, padding: 0, margin: 0 }}
-          >
-            <div style={gridStyle}>
-              <Choice
-                label={t('Category')}
-                value={categoryId}
-                onChange={setCategoryId}
-                options={[
-                  ['', t('Select category')],
-                  ...(!editing
-                    ? [
-                        ['__new__', t('Add a new category for this year')] as [
-                          string,
-                          string,
-                        ],
-                      ]
-                    : []),
-                  ...state.categories
-                    .filter(
-                      category =>
-                        !category.is_income &&
-                        isCfmCategoryVisible(state.records, category.id, [
-                          Number(year),
-                        ]),
-                    )
-                    .map(
-                      category =>
-                        [category.id, category.name] satisfies [string, string],
-                    ),
-                ]}
-                required
-              />
-              {categoryId === '__new__' && (
-                <>
-                  <Field label={t('New category name')}>
-                    <input
-                      style={fieldStyle}
-                      value={newCategoryName}
-                      onChange={event => setNewCategoryName(event.target.value)}
-                      required
-                    />
-                  </Field>
-                  <Choice
-                    label={t('Category group')}
-                    value={categoryGroup || groups[0]?.id || ''}
-                    onChange={setCategoryGroup}
-                    options={groups.map(group => [group.id, group.name])}
-                    required
-                  />
-                  <p>
-                    <Trans>
-                      The category appears in this year's monthly budgets. Its
-                      transactions remain available in account history and
-                      reports for every year.
-                    </Trans>
-                  </p>
-                </>
-              )}
-              <Field label={t('Annual amount')}>
-                <input
-                  style={fieldStyle}
-                  value={amount}
-                  onChange={event => setAmount(event.target.value)}
-                  inputMode="decimal"
-                  required
-                />
-              </Field>
-              <Choice
-                label={t('Distribution')}
-                value={method}
-                onChange={value => {
-                  if (
-                    value === 'equal' ||
-                    value === 'monthly' ||
-                    value === 'weighted'
-                  ) {
-                    setMethod(value);
-                  }
-                }}
-                options={[
-                  ['equal', t('Equal monthly amounts')],
-                  ['monthly', t('Custom monthly amounts')],
-                  ['weighted', t('Monthly weights')],
-                ]}
-              />
-            </div>
-            {method !== 'equal' && (
-              <Field
-                label={
-                  method === 'weighted'
-                    ? t('Twelve monthly weights')
-                    : t('Twelve monthly amounts')
-                }
-                hint={t(
-                  'January through December, separated by commas. Monthly amounts must sum to the annual amount.',
-                )}
-              >
-                <input
-                  style={fieldStyle}
-                  value={monthly}
-                  onChange={event => setMonthly(event.target.value)}
-                  required
-                />
-              </Field>
-            )}
-            <Field
-              label={t('Dated one-off amounts')}
-              hint={t(
-                'Optional: one YYYY-MM-DD=amount per line. Dated amounts are included in, not added on top of, the annual total.',
-              )}
-            >
-              <textarea
-                style={fieldStyle}
-                value={dated}
-                onChange={event => setDated(event.target.value)}
-                rows={3}
-              />
-            </Field>
-            <Field label={t('Notes')}>
-              <input
-                style={fieldStyle}
-                value={notes}
-                onChange={event => setNotes(event.target.value)}
-              />
-            </Field>
-            <p style={{ display: 'flex', gap: 10 }}>
-              <Button
-                type="submit"
-                variant="primary"
-                isDisabled={!categoryId || !amount}
-              >
-                {editing ? t('Save revision') : t('Save annual plan')}
-              </Button>
-              {editing && (
-                <Button onPress={() => setEditing(null)}>
-                  <Trans>Cancel editing</Trans>
-                </Button>
-              )}
-            </p>
-          </fieldset>
-        </form>
       </Panel>
     </>
   );

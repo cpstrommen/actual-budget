@@ -1,5 +1,7 @@
 // @ts-strict-ignore
+import 'fake-indexeddb/auto';
 import { patchFetchForSqlJS } from '#mocks/util';
+import * as ledgerDb from '#server/db';
 
 import {
   closeDatabase,
@@ -58,6 +60,32 @@ describe('Web sqlite', () => {
       }
     } finally {
       closeDatabase(db);
+    }
+  });
+
+  it('re-prepares cached ledger statements after every browser export', async () => {
+    const database = await openDatabase();
+    ledgerDb.setDatabase(database);
+    try {
+      execQuery(database, initSQL);
+      const insert = 'INSERT INTO numbers (id, number) VALUES (?, ?)';
+      const select = 'SELECT number FROM numbers ORDER BY number';
+      ledgerDb.runQuery(ledgerDb.cache(insert), ['first', 1]);
+      expect(ledgerDb.runQuery(ledgerDb.cache(select), [], true)).toEqual([
+        { number: 1 },
+      ]);
+      for (let index = 2; index <= 4; index++) {
+        await exportDatabase(database);
+        ledgerDb.transaction(() =>
+          ledgerDb.runQuery(ledgerDb.cache(insert), [String(index), index]),
+        );
+        expect(
+          ledgerDb.runQuery(ledgerDb.cache(select), [], true),
+        ).toHaveLength(index);
+      }
+    } finally {
+      ledgerDb.setDatabase(null);
+      closeDatabase(database);
     }
   });
 

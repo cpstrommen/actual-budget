@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { Trans } from 'react-i18next';
@@ -9,18 +10,29 @@ export function CfmDialog({
   title,
   close,
   children,
+  busy = false,
+  error,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  busy?: boolean;
+  error?: string;
 }) {
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ block: 'nearest' });
+      errorRef.current?.focus({ preventScroll: true });
+    }
+  }, [error]);
   return (
     <ModalOverlay
       isOpen
       onOpenChange={open => {
-        if (!open) close();
+        if (!open && !busy) close();
       }}
-      isDismissable
+      isDismissable={!busy}
       style={{
         position: 'fixed',
         inset: 0,
@@ -47,9 +59,19 @@ export function CfmDialog({
           <Heading slot="title" style={{ fontSize: 20, marginTop: 0 }}>
             {title}
           </Heading>
+          {error && (
+            <p
+              ref={errorRef}
+              tabIndex={-1}
+              role="alert"
+              style={{ color: theme.errorText }}
+            >
+              {error}
+            </p>
+          )}
           {children}
           <p>
-            <Button onPress={close}>
+            <Button onPress={close} isDisabled={busy}>
               <Trans>Close</Trans>
             </Button>
           </p>

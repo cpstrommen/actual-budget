@@ -26,6 +26,7 @@ import {
   getState,
   postAdjustment,
   saveAnnualPlan,
+  saveClassifications,
   saveRecord,
   settleObligation,
   updateAssetSource,
@@ -1180,4 +1181,166 @@ test('CFM chart widgets are archived for upstream while balances and native cate
       safeUnzip(exported.archive)['cfm-records-and-audit.json'],
     ),
   ).toContain('annual-widget');
+});
+
+test('bulk classification saves all changed rows atomically, retries safely and undoes together', async () => {
+  await account('one');
+  await account('two');
+  const records = ['one', 'two'].map(id => ({
+    id: 'bulk-' + id,
+    kind: 'classification' as const,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    data: {
+      accountId: id,
+      kind: 'asset' as const,
+      effectiveDate: '2026-01-01',
+      currency: 'USD',
+      isLiquid: false,
+    },
+  }));
+  const input = { records, requestId: 'bulk-save' };
+  await withUndo(() => saveClassifications(input));
+  await saveClassifications(input);
+  expect(
+    getCfmRecords((await getState()).records, 'classification')
+      .map(record => record.data.accountId)
+      .sort(),
+  ).toEqual(['one', 'two']);
+  await undo();
+  expect(
+    getCfmRecords((await getState()).records, 'classification'),
+  ).toHaveLength(0);
+  await expect(
+    saveClassifications({
+      records: [
+        records[0],
+        { ...records[1], data: { ...records[1].data, paymentDay: 32 } },
+      ],
+      requestId: 'invalid-bulk',
+    }),
+  ).rejects.toThrow('between 1 and 31');
+  expect(
+    getCfmRecords((await getState()).records, 'classification'),
+  ).toHaveLength(0);
+});
+
+test('bulk classification stale checks leave every pending row unchanged', async () => {
+  await account('one');
+  await account('two');
+  const first = await saveRecord({
+    record: envelope('first', 'classification', {
+      accountId: 'one',
+      kind: 'cash',
+      effectiveDate: '2026-01-01',
+      currency: 'USD',
+      isLiquid: true,
+    }),
+  });
+  const second = await saveRecord({
+    record: envelope('second', 'classification', {
+      accountId: 'two',
+      kind: 'cash',
+      effectiveDate: '2026-01-01',
+      currency: 'USD',
+      isLiquid: true,
+    }),
+  });
+  const classifications = getCfmRecords([first, second], 'classification');
+  await saveRecord({
+    record: { ...first, data: { ...first.data, restricted: true } },
+  });
+  await expect(
+    saveClassifications({
+      records: classifications.map(item => ({
+        ...item,
+        data: { ...item.data, isLiquid: false },
+      })),
+      requestId: 'stale-bulk',
+    }),
+  ).rejects.toThrow('changed');
+  const state = getCfmRecords((await getState()).records, 'classification');
+  expect(state.every(item => item.data.isLiquid)).toBe(true);
+  expect(state.find(item => item.id === 'first')?.data.restricted).toBe(true);
+});
+
+test('asset creation accepts a complete depreciation policy and a separate tracking-account name', async () => {
+  const result = await createAsset({
+    name: 'Computer equipment',
+    accountName: 'Equipment tracking',
+    kind: 'asset',
+    initialBalance: 120000,
+    date: '2026-01-01',
+    currency: 'USD',
+    policy: {
+      method: 'straight-line',
+      effectiveDate: '2026-01-01',
+      baseValue: 120000,
+      residualValue: 12000,
+      usefulLifeMonths: 36,
+      postingFrequency: 'annually',
+    },
+    requestId: 'depreciating-asset',
+  });
+  const state = await getState();
+  expect(
+    state.accounts.find(item => item.id === result.accountId),
+  ).toMatchObject({ name: 'Equipment tracking', offbudget: true });
+  expect(
+    getCfmRecords(state.records, 'asset').find(
+      item => item.id === result.assetId,
+    )?.data,
+  ).toMatchObject({
+    name: 'Computer equipment',
+    policy: {
+      method: 'straight-line',
+      usefulLifeMonths: 36,
+      residualValue: 12000,
+      postingFrequency: 'annually',
+    },
+  });
+});
+
+test('dated annual expense notes survive revision, compatibility export and native recovery', async () => {
+  const record = await saveRecord({
+    record: envelope('annual-notes', 'annual-plan', {
+      categoryId: 'tickets',
+      year: 2026,
+      amount: 120000,
+      currency: 'USD',
+      revision: 1,
+      datedAmounts: [
+        {
+          date: '2026-11-15',
+          amount: 120000,
+          notes: 'Annual theatre subscription',
+        },
+      ],
+    }),
+  });
+  await saveRecord({
+    record: {
+      ...record,
+      data: { ...record.data, notes: 'Revised description' },
+    },
+  });
+  const exported = await exportForActualBudget();
+  expect(
+    new TextDecoder().decode(
+      safeUnzip(exported.archive)['cfm-records-and-audit.json'],
+    ),
+  ).toContain('Annual theatre subscription');
+  const backup = await sqlite.openDatabase(
+    Buffer.from(
+      safeUnzip(safeUnzip(exported.archive)['full-cfm-backup.zip'])[
+        'db.sqlite'
+      ],
+    ),
+  );
+  try {
+    expect((await convertCfmDatabase(backup)).checkpoints).toEqual(
+      exported.receipt.accounts,
+    );
+  } finally {
+    sqlite.closeDatabase(backup);
+  }
 });

@@ -56,7 +56,7 @@ export type CfmAccountClassification = {
   statementDay?: number;
 };
 
-export type CfmDatedAmount = { date: string; amount: number };
+export type CfmDatedAmount = { date: string; amount: number; notes?: string };
 
 export type CfmAnnualPlan = {
   year: number;

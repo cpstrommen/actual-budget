@@ -12,13 +12,16 @@ test('CFM workspace posts an observed balance, retains annual plans, and archive
   await page.getByRole('button', { name: 'Try the demo', exact: true }).click();
   await page.waitForURL(/\/(budget|cfm|summary)/);
   await page.goto('/balances');
-  await expect(page.getByLabel('Account name', { exact: true })).toBeVisible();
-  await page
-    .getByLabel('Account name', { exact: true })
+  await page.goto('/balances/assets');
+  await page.getByRole('button', { name: 'Add asset', exact: true }).click();
+  const asset = page.getByRole('dialog', { name: 'Add asset', exact: true });
+  await asset
+    .getByLabel('Asset name', { exact: true })
     .fill('CFM test property');
-  await page.getByLabel('Account type', { exact: true }).selectOption('asset');
-  await page.getByLabel('Opening balance', { exact: true }).fill('1000');
-  await page.getByRole('button', { name: 'Create tracking account' }).click();
+  await asset.getByLabel('Acquisition value', { exact: true }).fill('1000');
+  await asset.getByRole('button', { name: 'Save asset', exact: true }).click();
+  await expect(asset).toHaveCount(0);
+  await page.goto('/balances');
   await page
     .getByLabel('Manual account', { exact: true })
     .selectOption({ label: 'CFM test property' });
@@ -30,13 +33,18 @@ test('CFM workspace posts an observed balance, retains annual plans, and archive
     page.getByRole('row').filter({ hasText: 'CFM test property' }).first(),
   ).toContainText('1,200.00');
   await page.getByRole('link', { name: 'Planning', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Add annual plan item', exact: true })
+    .click();
   const category = page.getByLabel('Category', { exact: true });
-  await category.selectOption({ index: 1 });
+  await category.selectOption({ index: 2 });
   await page.getByLabel('Annual amount', { exact: true }).fill('1200');
   await page
     .getByRole('button', { name: 'Save annual plan', exact: true })
     .click();
-  await expect(page.getByText('Revision 1', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'View revision history', exact: true }),
+  ).toBeVisible();
   await page.getByRole('link', { name: 'Reports', exact: true }).click();
   await page
     .getByRole('link', { name: 'Report packages', exact: true })
@@ -137,15 +145,22 @@ test('receivables can be updated, partially settled, and written off from the wo
   await page.waitForURL(/\/(budget|cfm|summary)/);
   await page.goto('/balances');
   await page
-    .getByLabel('Account name', { exact: true })
-    .fill('CFM receivables');
-  await page
-    .getByLabel('Account type', { exact: true })
-    .selectOption('receivable');
-  await page.getByRole('button', { name: 'Create tracking account' }).click();
-  await page
     .getByRole('link', { name: 'Accounts receivable', exact: true })
     .click();
+  await page
+    .getByLabel('Control account', { exact: true })
+    .selectOption('__setup__');
+  const setup = page.getByRole('dialog', {
+    name: 'Set up accounts receivable',
+    exact: true,
+  });
+  await setup
+    .getByLabel('Control account name', { exact: true })
+    .fill('CFM receivables');
+  await setup
+    .getByRole('button', { name: 'Use this control account', exact: true })
+    .click();
+  await expect(setup).toHaveCount(0);
   await page.getByLabel('Counterparty', { exact: true }).fill('Test friend');
   await page
     .getByLabel('Control account', { exact: true })

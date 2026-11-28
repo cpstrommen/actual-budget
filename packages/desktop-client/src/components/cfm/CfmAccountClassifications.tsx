@@ -14,29 +14,87 @@ import type {
   CfmState,
 } from '@actual-app/core/types/models/cfm';
 
-import { Cell, DataTable, fieldStyle, Panel } from './ui';
-import type { SaveRecord } from './ui';
+import { Cell, DataTable, fieldStyle, newId, Panel } from './ui';
 
+export type SaveClassifications = (
+  records: CfmRecord<CfmAccountClassification>[],
+  requestId: string,
+) => Promise<boolean>;
 type Props = {
   state: CfmState;
   asOf: string;
   busy: boolean;
-  save: SaveRecord;
+  saveAll: SaveClassifications;
   onError: (error: unknown) => void;
 };
+type Draft = {
+  data: CfmAccountClassification;
+  baseline: CfmRecord<CfmAccountClassification>[];
+};
 
-export function CfmAccountClassifications(props: Props) {
+export function CfmAccountClassifications({
+  state,
+  asOf,
+  busy,
+  saveAll,
+  onError,
+}: Props) {
   const { t } = useTranslation();
-  const records = getCfmRecords(props.state.records, 'classification');
+  const records = getCfmRecords(state.records, 'classification');
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [requestId, setRequestId] = useState(newId);
+  const count = Object.keys(drafts).length;
+  async function submit() {
+    try {
+      const changes = Object.values(drafts).map(({ data, baseline }) => {
+        validateCfmClassification(data);
+        const old = baseline.find(
+          record =>
+            record.data.accountId === data.accountId &&
+            record.data.effectiveDate === data.effectiveDate,
+        );
+        return {
+          id:
+            old?.id ?? `classification:${data.accountId}:${data.effectiveDate}`,
+          kind: 'classification' as const,
+          data,
+          updatedAt: old?.updatedAt ?? '2000-01-01T00:00:00.000Z',
+        };
+      });
+      if (changes.length && (await saveAll(changes, requestId))) {
+        setDrafts({});
+        setRequestId(newId());
+      }
+    } catch (error) {
+      onError(error);
+    }
+  }
+  const saveButton = (
+    <Button
+      variant="primary"
+      isDisabled={busy || count === 0}
+      onPress={() => void submit()}
+    >
+      <Trans>Save all classifications</Trans>
+    </Button>
+  );
   return (
-    <Panel title={t('Account classification')}>
+    <Panel title={t('Account classification')} actions={saveButton}>
       <p>
         <Trans>
-          Edit each account's classification and liquidity or payment properties
-          here. A new effective date preserves the earlier classification.
-          Budget participation is managed separately in the account settings.
+          Edit the account rows, then save all your changes together. Effective
+          dates preserve earlier classifications. Budget participation is
+          managed separately in account settings.
         </Trans>
       </p>
+      {count > 0 && (
+        <output
+          aria-live="polite"
+          style={{ display: 'block', marginBottom: 12 }}
+        >
+          {t('Unsaved account changes: {{count}}', { count })}
+        </output>
+      )}
       <DataTable
         headers={[
           t('Account'),
@@ -48,57 +106,72 @@ export function CfmAccountClassifications(props: Props) {
           t('Payment account'),
           t('Payment day'),
           t('Statement day'),
-          t('Actions'),
         ]}
       >
-        {props.state.accounts.map(account => {
+        {state.accounts.map(account => {
           const current = getAccountClassification(
             records.map(record => record.data),
             account.id,
-            props.asOf,
+            asOf,
           );
-          const latest = records.find(record => record.data === current);
+          const initial: CfmAccountClassification = {
+            ...current,
+            accountId: account.id,
+            kind: current?.kind ?? (account.offbudget ? 'asset' : 'cash'),
+            currency: state.currency,
+            isLiquid: current?.isLiquid ?? false,
+            effectiveDate: asOf,
+          };
+          const entry = drafts[account.id];
           return (
             <ClassificationRow
-              key={`${account.id}:${latest?.updatedAt}:${props.asOf}`}
-              {...props}
+              key={account.id}
+              state={state}
+              busy={busy}
               account={account}
-              records={records}
               current={current}
+              draft={entry?.data ?? initial}
+              selected={Boolean(current || entry)}
+              patch={value => {
+                setDrafts(previous => ({
+                  ...previous,
+                  [account.id]: {
+                    baseline: previous[account.id]?.baseline ?? records,
+                    data: {
+                      ...(previous[account.id]?.data ?? initial),
+                      ...value,
+                    },
+                  },
+                }));
+                setRequestId(newId());
+              }}
             />
           );
         })}
       </DataTable>
+      <p>{saveButton}</p>
     </Panel>
   );
 }
 
 function ClassificationRow({
   state,
-  asOf,
   busy,
-  save,
-  onError,
   account,
-  records,
   current,
-}: Props & {
+  draft,
+  patch,
+  selected,
+}: {
+  state: CfmState;
+  busy: boolean;
   account: CfmState['accounts'][number];
-  records: CfmRecord<CfmAccountClassification>[];
   current?: CfmAccountClassification;
+  draft: CfmAccountClassification;
+  patch: (value: Partial<CfmAccountClassification>) => void;
+  selected: boolean;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<CfmAccountClassification>({
-    ...current,
-    accountId: account.id,
-    kind: current?.kind ?? (account.offbudget ? 'asset' : 'cash'),
-    currency: state.currency,
-    isLiquid: current?.isLiquid ?? !account.offbudget,
-    effectiveDate: asOf,
-  });
-  function patch(value: Partial<CfmAccountClassification>) {
-    setDraft({ ...draft, ...value });
-  }
   const kinds: [CfmAccountKind, string][] = [
     ['cash', t('Cash')],
     ['investment', t('Equity / investment')],
@@ -110,19 +183,6 @@ function ClassificationRow({
   ];
   const label = (text: string) => `${account.name}: ${text}`;
   const inputStyle = { ...fieldStyle, minWidth: 110 };
-  async function submit() {
-    try {
-      validateCfmClassification(draft);
-      const existing = records.find(
-        record =>
-          record.data.accountId === account.id &&
-          record.data.effectiveDate === draft.effectiveDate,
-      );
-      await save('classification', draft, existing?.id, existing?.updatedAt);
-    } catch (error) {
-      onError(error);
-    }
-  }
   return (
     <tr>
       <Cell>
@@ -138,7 +198,7 @@ function ClassificationRow({
         <select
           aria-label={label(t('Classification'))}
           style={inputStyle}
-          value={draft.kind}
+          value={selected ? draft.kind : ''}
           disabled={busy}
           onChange={event => {
             const kind = kinds.find(([key]) => key === event.target.value)?.[0];
@@ -151,6 +211,11 @@ function ClassificationRow({
             }
           }}
         >
+          {!selected && (
+            <option value="">
+              <Trans>Select classification</Trans>
+            </option>
+          )}
           {kinds.map(([key, name]) => (
             <option key={key} value={key}>
               {name}
@@ -249,14 +314,6 @@ function ClassificationRow({
           />
         </Cell>
       ))}
-      <Cell>
-        <Button
-          isDisabled={busy || !draft.effectiveDate}
-          onPress={() => void submit()}
-        >
-          <Trans>Save classification</Trans>
-        </Button>
-      </Cell>
     </tr>
   );
 }

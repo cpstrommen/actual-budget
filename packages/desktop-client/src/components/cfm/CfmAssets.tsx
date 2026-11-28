@@ -43,9 +43,14 @@ type Props = {
     initialBalance: number;
     date: string;
     currency: string;
-    method: 'manual' | 'source-average';
+    policy: CfmAssetPolicy;
+    accountName?: string;
+    linkedDebtAccountId?: string;
+    disposalDate?: string;
     requestId: string;
   }) => Promise<boolean>;
+  error?: string;
+  clearError?: () => void;
   updateSource: (input: CfmAssetSourceUpdate) => Promise<boolean>;
   valueAssetAccount: (input: {
     assetId: string;
@@ -64,42 +69,17 @@ export function CfmAssets({
   valueAssetAccount,
   updateSource,
   createAsset,
+  error,
+  clearError,
 }: Props) {
   const { t } = useTranslation();
-  const [addingAsset, setAddingAsset] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [assetName, setAssetName] = useState('');
-  const [assetValue, setAssetValue] = useState('');
-  const [assetDate, setAssetDate] = useState(asOf);
-  const [assetMethod, setAssetMethod] = useState<'manual' | 'source-average'>(
-    'manual',
-  );
+  const [accountName, setAccountName] = useState('');
   const [assetRequestId, setAssetRequestId] = useState(newId);
-  async function addAsset() {
-    try {
-      if (
-        await createAsset({
-          name: assetName,
-          kind: 'asset',
-          initialBalance: parseMoney(assetValue),
-          date: assetDate,
-          currency: state.currency,
-          method: assetMethod,
-          requestId: assetRequestId,
-        })
-      ) {
-        setAddingAsset(false);
-        setAssetName('');
-        setAssetValue('');
-        setAssetRequestId(newId());
-      }
-    } catch (error) {
-      onError(error);
-    }
-  }
-
   const [restatementReason, setRestatementReason] = useState('');
   const [editing, setEditing] = useState<CfmRecord<CfmAsset> | null>(null);
-  const [accountId, setAccountId] = useState('');
+  const [accountId, setAccountId] = useState('__new__');
   const [acquisitionDate, setAcquisitionDate] = useState(today());
   const [acquisitionValue, setAcquisitionValue] = useState('');
   const [method, setMethod] = useState<CfmAssetPolicy['method']>('manual');
@@ -121,18 +101,23 @@ export function CfmAssets({
   const [requestId, setRequestId] = useState(newId);
   const assets = state.records.filter(isAsset);
   const accountOptions: Array<[string, string]> = [
-    ['', t('Select manual tracking account')],
+    ['__new__', t('Create an off-budget tracking account')],
     ...state.accounts
       .filter(
         account =>
           account.offbudget &&
           !account.closed &&
           !account.bank &&
-          !account.account_sync_source,
+          !account.account_sync_source &&
+          (!assets.some(asset => asset.data.accountId === account.id) ||
+            editing?.data.accountId === account.id),
       )
       .map(account => [account.id, account.name] satisfies [string, string]),
   ];
   function edit(record: CfmRecord<CfmAsset>) {
+    clearError?.();
+    setEditorOpen(true);
+    setAssetName(record.data.name);
     setEditing(record);
     const asset = record.data;
     setAccountId(asset.accountId);
@@ -153,6 +138,29 @@ export function CfmAssets({
     );
     setDisposal(asset.disposalDate ?? '');
     setDebt(asset.linkedDebtAccountId ?? '');
+  }
+  function add() {
+    clearError?.();
+    setEditing(null);
+    setAccountId('__new__');
+    setAssetName('');
+    setAccountName('');
+    setAcquisitionDate(asOf);
+    setAcquisitionValue('');
+    setEffectiveDate(asOf);
+    setBaseValue('');
+    setMethod('manual');
+    setResidual('0');
+    setLife('60');
+    setRate('0');
+    setCompound(true);
+    setFrequency('monthly');
+    setSchedule('');
+    setDisposal('');
+    setDebt('');
+    setRestatementReason('');
+    setAssetRequestId(newId());
+    setEditorOpen(true);
   }
   async function submit() {
     try {
@@ -188,7 +196,9 @@ export function CfmAssets({
       const asset: CfmAsset = {
         accountId,
         name:
-          state.accounts.find(account => account.id === accountId)?.name ?? '',
+          assetName.trim() ||
+          state.accounts.find(account => account.id === accountId)?.name ||
+          '',
         currency: state.currency,
         acquisitionDate,
         acquisitionValue: parseMoney(acquisitionValue),
@@ -209,7 +219,23 @@ export function CfmAssets({
         ...(disposal ? { disposalDate: disposal } : {}),
         ...(debt ? { linkedDebtAccountId: debt } : {}),
       };
-      if (await save('asset', asset, editing?.id, editing?.updatedAt)) {
+      const success =
+        accountId === '__new__' && !editing
+          ? await createAsset({
+              name: assetName,
+              accountName: accountName.trim() || assetName,
+              kind: 'asset',
+              initialBalance: asset.acquisitionValue,
+              date: asset.acquisitionDate,
+              currency: state.currency,
+              policy,
+              requestId: assetRequestId,
+              ...(debt ? { linkedDebtAccountId: debt } : {}),
+              ...(disposal ? { disposalDate: disposal } : {}),
+            })
+          : await save('asset', asset, editing?.id, editing?.updatedAt);
+      if (success) {
+        setEditorOpen(false);
         setEditing(null);
         setRestatementReason('');
         setAccountId('');
@@ -241,77 +267,10 @@ export function CfmAssets({
   }
   return (
     <>
-      {addingAsset && (
-        <CfmDialog title={t('Add asset')} close={() => setAddingAsset(false)}>
-          <form
-            onSubmit={event => {
-              event.preventDefault();
-              void addAsset();
-            }}
-          >
-            <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
-              <div style={gridStyle}>
-                <Field label={t('Asset name')}>
-                  <input
-                    style={fieldStyle}
-                    value={assetName}
-                    onChange={event => setAssetName(event.target.value)}
-                    required
-                  />
-                </Field>
-                <Field label={t('Asset value')}>
-                  <input
-                    style={fieldStyle}
-                    inputMode="decimal"
-                    value={assetValue}
-                    onChange={event => setAssetValue(event.target.value)}
-                    required
-                  />
-                </Field>
-                <Field label={t('Acquisition date')}>
-                  <input
-                    type="date"
-                    style={fieldStyle}
-                    value={assetDate}
-                    onChange={event => setAssetDate(event.target.value)}
-                    required
-                  />
-                </Field>
-                <Choice
-                  label={t('Valuation method')}
-                  value={assetMethod}
-                  onChange={value =>
-                    setAssetMethod(
-                      value === 'source-average' ? 'source-average' : 'manual',
-                    )
-                  }
-                  options={[
-                    ['manual', t('Manual observations')],
-                    ['source-average', t('Average of valuation sources')],
-                  ]}
-                />
-              </div>
-              <p>
-                <Trans>
-                  Creates a tracking account and an asset policy. You can add
-                  valuation sources or revise the depreciation policy after
-                  saving.
-                </Trans>
-              </p>
-              <Button type="submit" variant="primary">
-                <Trans>Create asset</Trans>
-              </Button>
-            </fieldset>
-          </form>
-        </CfmDialog>
-      )}
       <Panel
         title={t('Assets and valuations')}
         actions={
-          <Button
-            aria-label={t('Add asset')}
-            onPress={() => setAddingAsset(true)}
-          >
+          <Button aria-label={t('Add asset')} onPress={add}>
             +
           </Button>
         }
@@ -374,237 +333,295 @@ export function CfmAssets({
         onError={onError}
         update={updateSource}
       />
-      <Panel title={editing ? t('Revise asset policy') : t('Add asset policy')}>
-        <p>
-          <Trans>
-            Select an existing manual off-budget account. Use Add account in the
-            sidebar first if the asset has no ledger account.
-          </Trans>
-        </p>
-        {editing && (
-          <Field
-            label={t('Historical model restatement reason')}
-            hint={t(
-              'Leave blank for a future policy revision. A reason explicitly allows changing a past modeled policy; posted ledger history remains unchanged until a separate dated adjustment.',
-            )}
-          >
-            <input
-              style={fieldStyle}
-              value={restatementReason}
-              onChange={event => setRestatementReason(event.target.value)}
-            />
-          </Field>
-        )}
-        <form
-          onSubmit={event => {
-            event.preventDefault();
-            void submit();
-          }}
+      {editorOpen && (
+        <CfmDialog
+          title={editing ? t('Edit asset policy') : t('Add asset')}
+          close={() => setEditorOpen(false)}
+          busy={busy}
+          error={error}
         >
-          <fieldset
-            disabled={busy}
-            style={{ border: 0, padding: 0, margin: 0 }}
+          <p>
+            <Trans>
+              Create an off-budget tracking account for the asset, or use an
+              existing manual tracking account. Set its acquisition value and
+              valuation or depreciation policy together. Opening an existing
+              account preserves its ledger history.
+            </Trans>
+          </p>
+          {editing && (
+            <Field
+              label={t('Historical model restatement reason')}
+              hint={t(
+                'Leave blank for a future policy revision. A reason explicitly allows changing a past modeled policy; posted ledger history remains unchanged until a separate dated adjustment.',
+              )}
+            >
+              <input
+                style={fieldStyle}
+                value={restatementReason}
+                onChange={event => setRestatementReason(event.target.value)}
+              />
+            </Field>
+          )}
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              void submit();
+            }}
           >
-            <div style={gridStyle}>
-              <Choice
-                label={t('Asset account')}
-                value={accountId}
-                onChange={setAccountId}
-                options={accountOptions}
-                required
-              />
-              <Field label={t('Acquisition date')}>
-                <input
-                  style={fieldStyle}
-                  type="date"
-                  value={acquisitionDate}
-                  onChange={event => setAcquisitionDate(event.target.value)}
-                  required
-                />
-              </Field>
-              <Field label={t('Acquisition value')}>
-                <input
-                  style={fieldStyle}
-                  inputMode="decimal"
-                  value={acquisitionValue}
-                  onChange={event => setAcquisitionValue(event.target.value)}
-                  required
-                />
-              </Field>
-              <Choice
-                label={t('Valuation method')}
-                value={method}
-                onChange={value => {
-                  if (
-                    value === 'manual' ||
-                    value === 'straight-line' ||
-                    value === 'fixed-rate' ||
-                    value === 'schedule' ||
-                    value === 'source-average'
-                  ) {
-                    setMethod(value);
-                  }
-                }}
-                options={[
-                  ['manual', t('Manual observations')],
-                  ['source-average', t('Average of valuation sources')],
-                  [
-                    'straight-line',
-                    t('Straight-line depreciation / amortization'),
-                  ],
-                  ['fixed-rate', t('Fixed annual percentage')],
-                  ['schedule', t('Explicit valuation schedule')],
-                ]}
-              />
-              <Field label={t('Policy effective date')}>
-                <input
-                  style={fieldStyle}
-                  type="date"
-                  value={effectiveDate}
-                  onChange={event => setEffectiveDate(event.target.value)}
-                  required
-                />
-              </Field>
-              {method !== 'source-average' && (
-                <>
-                  <Field label={t('Policy starting value')}>
+            <fieldset
+              disabled={busy}
+              style={{ border: 0, padding: 0, margin: 0 }}
+            >
+              <div style={gridStyle}>
+                {editing ? (
+                  <Field label={t('Asset account')}>
                     <input
                       style={fieldStyle}
-                      inputMode="decimal"
-                      value={baseValue}
-                      onChange={event => setBaseValue(event.target.value)}
-                      placeholder={acquisitionValue}
+                      value={
+                        state.accounts.find(account => account.id === accountId)
+                          ?.name ?? ''
+                      }
+                      readOnly
                     />
                   </Field>
-                  <Field label={t('Residual value')}>
+                ) : (
+                  <Choice
+                    label={t('Asset account')}
+                    value={accountId}
+                    onChange={value => {
+                      setAccountId(value);
+                      if (value !== '__new__') {
+                        setAssetName(
+                          state.accounts.find(account => account.id === value)
+                            ?.name ?? '',
+                        );
+                      }
+                    }}
+                    options={accountOptions}
+                    required
+                  />
+                )}
+                <Field label={t('Asset name')}>
+                  <input
+                    style={fieldStyle}
+                    value={assetName}
+                    onChange={event => setAssetName(event.target.value)}
+                    required
+                  />
+                </Field>
+                {accountId === '__new__' && !editing && (
+                  <Field
+                    label={t('Tracking account name')}
+                    hint={t('Optional; uses the asset name when blank.')}
+                  >
                     <input
                       style={fieldStyle}
-                      inputMode="decimal"
-                      value={residual}
-                      onChange={event => setResidual(event.target.value)}
+                      value={accountName}
+                      placeholder={assetName}
+                      onChange={event => setAccountName(event.target.value)}
+                    />
+                  </Field>
+                )}
+                <Field label={t('Acquisition date')}>
+                  <input
+                    style={fieldStyle}
+                    type="date"
+                    value={acquisitionDate}
+                    disabled={Boolean(editing)}
+                    onChange={event => {
+                      setAcquisitionDate(event.target.value);
+                      if (!editing && effectiveDate === acquisitionDate) {
+                        setEffectiveDate(event.target.value);
+                      }
+                    }}
+                    required
+                  />
+                </Field>
+                <Field label={t('Acquisition value')}>
+                  <input
+                    style={fieldStyle}
+                    inputMode="decimal"
+                    value={acquisitionValue}
+                    disabled={Boolean(editing)}
+                    onChange={event => setAcquisitionValue(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Choice
+                  label={t('Valuation method')}
+                  value={method}
+                  onChange={value => {
+                    if (
+                      value === 'manual' ||
+                      value === 'straight-line' ||
+                      value === 'fixed-rate' ||
+                      value === 'schedule' ||
+                      value === 'source-average'
+                    ) {
+                      setMethod(value);
+                    }
+                  }}
+                  options={[
+                    ['manual', t('Manual observations')],
+                    ['source-average', t('Average of valuation sources')],
+                    [
+                      'straight-line',
+                      t('Straight-line depreciation / amortization'),
+                    ],
+                    ['fixed-rate', t('Fixed annual percentage')],
+                    ['schedule', t('Explicit valuation schedule')],
+                  ]}
+                />
+                <Field label={t('Policy effective date')}>
+                  <input
+                    style={fieldStyle}
+                    type="date"
+                    value={effectiveDate}
+                    onChange={event => setEffectiveDate(event.target.value)}
+                    required
+                  />
+                </Field>
+                {method !== 'source-average' && (
+                  <>
+                    <Field label={t('Policy starting value')}>
+                      <input
+                        style={fieldStyle}
+                        inputMode="decimal"
+                        value={baseValue}
+                        onChange={event => setBaseValue(event.target.value)}
+                        placeholder={acquisitionValue}
+                      />
+                    </Field>
+                    <Field label={t('Residual value')}>
+                      <input
+                        style={fieldStyle}
+                        inputMode="decimal"
+                        value={residual}
+                        onChange={event => setResidual(event.target.value)}
+                        required
+                      />
+                    </Field>
+                  </>
+                )}
+                {method === 'straight-line' && (
+                  <Field label={t('Useful life in months')}>
+                    <input
+                      style={fieldStyle}
+                      type="number"
+                      min={1}
+                      value={life}
+                      onChange={event => setLife(event.target.value)}
                       required
                     />
                   </Field>
-                </>
-              )}
-              {method === 'straight-line' && (
-                <Field label={t('Useful life in months')}>
+                )}
+                {method === 'fixed-rate' && (
+                  <>
+                    <Field
+                      label={t('Annual change (%)')}
+                      hint={t(
+                        'Negative depreciates or amortizes; positive appreciates.',
+                      )}
+                    >
+                      <input
+                        style={fieldStyle}
+                        type="number"
+                        step="0.01"
+                        value={rate}
+                        onChange={event => setRate(event.target.value)}
+                        required
+                      />
+                    </Field>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={compound}
+                        onChange={event => setCompound(event.target.checked)}
+                      />{' '}
+                      <Trans>Compound the annual rate</Trans>
+                    </label>
+                  </>
+                )}
+                {method !== 'source-average' && (
+                  <Choice
+                    label={t('Valuation posting frequency')}
+                    value={frequency}
+                    onChange={value => {
+                      if (
+                        value === 'daily' ||
+                        value === 'monthly' ||
+                        value === 'quarterly' ||
+                        value === 'annually'
+                      ) {
+                        setFrequency(value);
+                      }
+                    }}
+                    options={[
+                      ['daily', t('Daily')],
+                      ['monthly', t('Monthly')],
+                      ['quarterly', t('Quarterly')],
+                      ['annually', t('Annually')],
+                    ]}
+                  />
+                )}
+                <Field
+                  label={t('Disposal date')}
+                  hint={t(
+                    'Optional; stops future valuation events. Record actual sale proceeds in the ledger separately.',
+                  )}
+                >
                   <input
                     style={fieldStyle}
-                    type="number"
-                    min={1}
-                    value={life}
-                    onChange={event => setLife(event.target.value)}
+                    type="date"
+                    value={disposal}
+                    onChange={event => setDisposal(event.target.value)}
+                  />
+                </Field>
+                <Choice
+                  label={t('Linked debt account')}
+                  value={debt}
+                  onChange={setDebt}
+                  options={[
+                    ['', t('No linked debt')],
+                    ...state.accounts.map(
+                      account =>
+                        [account.id, account.name] satisfies [string, string],
+                    ),
+                  ]}
+                />
+              </div>
+              {method === 'schedule' && (
+                <Field
+                  label={t('Dated values')}
+                  hint={t('One YYYY-MM-DD=value per line.')}
+                >
+                  <textarea
+                    style={fieldStyle}
+                    value={schedule}
+                    onChange={event => setSchedule(event.target.value)}
+                    rows={4}
                     required
                   />
                 </Field>
               )}
-              {method === 'fixed-rate' && (
-                <>
-                  <Field
-                    label={t('Annual change (%)')}
-                    hint={t(
-                      'Negative depreciates or amortizes; positive appreciates.',
-                    )}
-                  >
-                    <input
-                      style={fieldStyle}
-                      type="number"
-                      step="0.01"
-                      value={rate}
-                      onChange={event => setRate(event.target.value)}
-                      required
-                    />
-                  </Field>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={compound}
-                      onChange={event => setCompound(event.target.checked)}
-                    />{' '}
-                    <Trans>Compound the annual rate</Trans>
-                  </label>
-                </>
-              )}
-              {method !== 'source-average' && (
-                <Choice
-                  label={t('Valuation posting frequency')}
-                  value={frequency}
-                  onChange={value => {
-                    if (
-                      value === 'daily' ||
-                      value === 'monthly' ||
-                      value === 'quarterly' ||
-                      value === 'annually'
-                    ) {
-                      setFrequency(value);
-                    }
-                  }}
-                  options={[
-                    ['daily', t('Daily')],
-                    ['monthly', t('Monthly')],
-                    ['quarterly', t('Quarterly')],
-                    ['annually', t('Annually')],
-                  ]}
-                />
-              )}
-              <Field
-                label={t('Disposal date')}
-                hint={t(
-                  'Optional; stops future valuation events. Record actual sale proceeds in the ledger separately.',
-                )}
-              >
-                <input
-                  style={fieldStyle}
-                  type="date"
-                  value={disposal}
-                  onChange={event => setDisposal(event.target.value)}
-                />
-              </Field>
-              <Choice
-                label={t('Linked debt account')}
-                value={debt}
-                onChange={setDebt}
-                options={[
-                  ['', t('No linked debt')],
-                  ...state.accounts.map(
-                    account =>
-                      [account.id, account.name] satisfies [string, string],
-                  ),
-                ]}
-              />
-            </div>
-            {method === 'schedule' && (
-              <Field
-                label={t('Dated values')}
-                hint={t('One YYYY-MM-DD=value per line.')}
-              >
-                <textarea
-                  style={fieldStyle}
-                  value={schedule}
-                  onChange={event => setSchedule(event.target.value)}
-                  rows={4}
-                  required
-                />
-              </Field>
-            )}
-            <p style={{ display: 'flex', gap: 10 }}>
-              <Button
-                type="submit"
-                variant="primary"
-                isDisabled={!accountId || !acquisitionValue}
-              >
-                {editing ? t('Save policy revision') : t('Save asset')}
-              </Button>
-              {editing && (
-                <Button onPress={() => setEditing(null)}>
-                  <Trans>Cancel editing</Trans>
+              <p style={{ display: 'flex', gap: 10 }}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  isDisabled={!accountId || !acquisitionValue}
+                >
+                  {editing ? t('Save policy revision') : t('Save asset')}
                 </Button>
-              )}
-            </p>
-          </fieldset>
-        </form>
-      </Panel>
+                {editing && (
+                  <Button onPress={() => setEditorOpen(false)}>
+                    <Trans>Cancel editing</Trans>
+                  </Button>
+                )}
+              </p>
+            </fieldset>
+          </form>
+        </CfmDialog>
+      )}
       <Panel title={t('Record observed value')}>
         <form
           onSubmit={event => {

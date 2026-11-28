@@ -178,7 +178,8 @@ function isDatedAmount(
   return (
     isObject(value) &&
     typeof value.date === 'string' &&
-    typeof value.amount === 'number'
+    typeof value.amount === 'number' &&
+    (value.notes === undefined || typeof value.notes === 'string')
   );
 }
 

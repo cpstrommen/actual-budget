@@ -32,6 +32,11 @@ export function setWasmBinary(_binary: ArrayBuffer | Uint8Array) {
   // no-op on native sqlite
 }
 
+// Native backups leave the connection and its prepared statements intact.
+export function getDatabaseGeneration(_database: object): number {
+  return 0;
+}
+
 export function prepare(db, sql) {
   return db.prepare(sql);
 }

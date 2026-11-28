@@ -159,8 +159,10 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
           {section === 'accounts' && (
             <CfmAccounts
               {...overviewProps}
-              createAccount={input =>
-                mutate(() => sendCfm('cfm-create-account', input))
+              saveAll={(records, requestId) =>
+                mutate(() =>
+                  sendCfm('cfm-save-classifications', { records, requestId }),
+                )
               }
             />
           )}
@@ -169,6 +171,8 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               state={state}
               asOf={asOf}
               save={save}
+              error={error}
+              clearError={() => setError('')}
               savePlan={input =>
                 mutate(() => sendCfm('cfm-save-annual-plan', input))
               }
@@ -186,6 +190,8 @@ export function CfmWorkspace({ section }: { section: CfmSection }) {
               save={save}
               busy={busy}
               onError={reportError}
+              error={error}
+              clearError={() => setError('')}
               createAsset={input =>
                 mutate(() => sendCfm('cfm-create-asset', input))
               }

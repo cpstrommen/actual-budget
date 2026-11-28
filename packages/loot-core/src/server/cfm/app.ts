@@ -28,9 +28,11 @@ import { validateReportTemplate } from '#shared/cfm-reports';
 import { q } from '#shared/query';
 import type { TransactionEntity } from '#types/models';
 import type {
+  CfmAccountClassification,
   CfmAccountKind,
   CfmAnnualPlan,
   CfmAsset,
+  CfmAssetPolicy,
   CfmAssetSourceUpdate,
   CfmAssetSourceUpdateResult,
   CfmAssetValuationSource,
@@ -206,6 +208,16 @@ async function saveRecordInState(
     )
   ) {
     throw new Error('Edit the existing plan for this category and year');
+  }
+  if (
+    record.kind === 'annual-plan' &&
+    previous &&
+    (previous.data.year !== record.data.year ||
+      previous.data.categoryId !== record.data.categoryId)
+  ) {
+    throw new Error(
+      'Keep the category and year of an existing plan. Copy it to create a plan for another year.',
+    );
   }
   if (
     record.kind === 'asset' &&
@@ -394,7 +406,13 @@ function stagedTrackingAccount(
 }
 
 export async function createAsset(
-  options: CreateCfmAccountOptions & { method: 'manual' | 'source-average' },
+  options: CreateCfmAccountOptions & {
+    method?: CfmAssetPolicy['method'];
+    policy?: CfmAssetPolicy;
+    accountName?: string;
+    linkedDebtAccountId?: string;
+    disposalDate?: string;
+  },
 ) {
   const requestId = options.requestId || uuidv4();
   requireRequestId(requestId);
@@ -412,6 +430,7 @@ export async function createAsset(
   await batchMessages(async () => {
     const { accountId } = await createAccount({
       ...options,
+      name: options.accountName?.trim() || options.name,
       kind: 'asset',
       requestId: 'asset-' + uuidv5(requestId, uuidv5.URL),
     });
@@ -427,14 +446,26 @@ export async function createAsset(
           currency: options.currency,
           acquisitionDate: options.date,
           acquisitionValue: options.initialBalance,
-          policy: { method: options.method, effectiveDate: options.date },
+          policy: options.policy ?? {
+            method: options.method ?? 'manual',
+            effectiveDate: options.date,
+          },
+          ...(options.linkedDebtAccountId
+            ? { linkedDebtAccountId: options.linkedDebtAccountId }
+            : {}),
+          ...(options.disposalDate
+            ? { disposalDate: options.disposalDate }
+            : {}),
         },
       },
       {
         ...state,
         accounts: [
           ...state.accounts,
-          stagedTrackingAccount(accountId, options.name),
+          stagedTrackingAccount(
+            accountId,
+            options.accountName?.trim() || options.name,
+          ),
         ],
       },
     );
@@ -533,6 +564,50 @@ export async function ensureObligationAccount(input: {
     await completeOperation(input.requestId, request, { accountId });
   });
   return { accountId: accountId! };
+}
+
+export async function saveClassifications({
+  records,
+  requestId,
+}: {
+  records: CfmRecord<CfmAccountClassification>[];
+  requestId: string;
+}): Promise<void> {
+  requireRequestId(requestId);
+  const request = { operation: 'save-classifications', records };
+  if (await priorOperation(requestId, request)) return;
+  const state = await getState();
+  const ids = new Set<string>();
+  const dates = new Set<string>();
+  // Validate every row before queuing a single change.
+  for (const record of records) {
+    validateCfmRecord(record, state);
+    if (record.kind !== 'classification') {
+      throw new Error('Only account classifications can be saved here');
+    }
+    const key = record.data.accountId + ':' + record.data.effectiveDate;
+    if (ids.has(record.id) || dates.has(key)) {
+      throw new Error('Duplicate account classification in this save');
+    }
+    ids.add(record.id);
+    dates.add(key);
+    const old = state.records.find(item => item.id === record.id);
+    if (old && old.updatedAt !== record.updatedAt) {
+      throw new Error(
+        'An account classification changed on another device. Refresh before saving.',
+      );
+    }
+  }
+  await batchMessages(async () => {
+    for (const record of records) {
+      const saved = await saveRecordInState(record, state);
+      state.records = [
+        ...state.records.filter(item => item.id !== saved.id),
+        saved,
+      ];
+    }
+    await completeOperation(requestId, request, { saved: records.length });
+  });
 }
 
 export type SaveAnnualPlanInput = {
@@ -1497,6 +1572,7 @@ export type CfmHandlers = {
   'cfm-apply-annual-plan': typeof applyAnnualPlan;
   'cfm-get-state': typeof getState;
   'cfm-save-record': typeof saveRecord;
+  'cfm-save-classifications': typeof saveClassifications;
   'cfm-save-annual-plan': typeof saveAnnualPlan;
   'cfm-delete-record': typeof deleteRecord;
   'cfm-create-account': typeof createAccount;
@@ -1517,6 +1593,7 @@ app.method('cfm-get-state', getState);
 app.method('cfm-project-liquidity', projectCfmLiquidity);
 app.method('cfm-export-upstream', exportForActualBudget);
 app.method('cfm-save-record', mutator(undoable(saveRecord)));
+app.method('cfm-save-classifications', mutator(undoable(saveClassifications)));
 app.method('cfm-save-annual-plan', mutator(undoable(saveAnnualPlan)));
 app.method('cfm-delete-record', mutator(undoable(deleteRecord)));
 app.method('cfm-create-account', mutator(undoable(createAccount)));

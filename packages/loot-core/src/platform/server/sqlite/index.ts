@@ -35,6 +35,12 @@ export type SqlJsModule = SqlJsStatic & {
 
 let SQL: SqlJsModule | null = null;
 
+// sql.js export() reopens its connection and invalidates every prepared statement.
+const databaseGenerations = new WeakMap<object, number>();
+export function getDatabaseGeneration(database: object): number {
+  return databaseGenerations.get(database) ?? 0;
+}
+
 // Opt-in: when set, the wasm is instantiated from these bytes instead of being
 // fetched via `locateFile`. The browser build of `@actual-app/api` uses this to
 // ship a fully self-contained worker (no `sql-wasm.wasm` request). Dormant for
@@ -291,6 +297,7 @@ export async function exportDatabase(db: Database) {
   // sql.js closes and reopens the connection when exporting. Restore its
   // settings and functions before a later edit can use it. In particular,
   // DELETE journals cannot be stored by absurd-sql's database-only backend.
+  databaseGenerations.set(db, getDatabaseGeneration(db) + 1);
   const data = db.export();
   db.exec(
     `PRAGMA journal_mode=${journalMode}; PRAGMA cache_size=${cacheSize};`,
