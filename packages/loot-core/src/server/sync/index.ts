@@ -555,7 +555,7 @@ async function _applyMessages(messages: Message[], isReceived = false) {
   undo.appendMessages(messages, oldData);
 
   if (budgetTypeToSet !== undefined) {
-    void setBudgetType(budgetTypeToSet);
+    await setBudgetType(budgetTypeToSet);
   }
 
   if (checkSyncingMode('enabled')) {

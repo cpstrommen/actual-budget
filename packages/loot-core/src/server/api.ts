@@ -454,6 +454,8 @@ handlers['api/budget-months'] = async function () {
 handlers['api/budget-month'] = async function ({ month }) {
   checkFileOpen();
   await validateMonth(month);
+  await sheet.refreshBudgetInputs(db, month);
+  await sheet.waitOnSpreadsheet();
 
   const { data: groups }: { data: CategoryGroupEntity[] } = await aqlQuery(
     q('category_groups').select('*'),

@@ -7,6 +7,7 @@ import type { ServerHandlers } from '#types/server-handlers';
 import { app as accountGroupsApp } from './account-groups/app';
 import { app as accountsApp } from './accounts/app';
 import { installAPI } from './api';
+import { setBudget } from './budget/actions';
 import { createBudget } from './budget/base';
 import * as prefs from './prefs';
 
@@ -282,7 +283,11 @@ describe('API handlers', () => {
       await db.update('preferences', { id: 'budgetType', value: 'tracking' });
 
       await createBudget(['2026-02', '2026-03']);
-      sheet.get().set('budget202603!budget-income-cat', 6000);
+      await setBudget({
+        category: 'income-cat',
+        month: '2026-03',
+        amount: 6000,
+      });
       await db.insertTransaction({
         id: 'tx1',
         date: '2026-03-15',

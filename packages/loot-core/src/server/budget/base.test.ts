@@ -4,6 +4,7 @@ import * as sheet from '#server/sheet';
 import * as monthUtils from '#shared/months';
 
 import { setBudget, setCategoryCarryover } from './actions';
+import { app } from './app';
 import { createAllBudgets, getBudgetRange } from './base';
 
 beforeEach(() => {
@@ -62,6 +63,85 @@ describe('Base budget', () => {
           [budgetType],
         );
         await loadBudget();
+      });
+
+      it('refreshes stale monthly cache values from saved allocations without editing financial rows', async () => {
+        await createAllBudgets();
+        const month = monthUtils.currentMonth();
+        const sheetName = monthUtils.sheetForMonth(month);
+        await setBudget({ category: 'planned', month, amount: 13579 });
+        await sheet.waitOnSpreadsheet();
+        const before = await db.all('SELECT * FROM ' + table);
+        sheet.get().set(sheetName + '!budget-planned', 90000);
+        sheet.get().set(sheetName + '!budget-missing-allocation', 80000);
+        await sheet.waitOnSpreadsheet();
+        const method =
+          budgetType === 'tracking'
+            ? 'tracking-budget-month'
+            : 'envelope-budget-month';
+        const values = await app.handlers[method]({ month });
+        expect(
+          values.find(row => row.name === sheetName + '!budget-planned')?.value,
+        ).toBe(13579);
+        expect(
+          values.find(row => row.name === sheetName + '!group-budget-expenses')
+            ?.value,
+        ).toBe(13579);
+        expect(sheet.getCellValue(sheetName, 'budget-missing-allocation')).toBe(
+          0,
+        );
+        expect(await db.all('SELECT * FROM ' + table)).toEqual(before);
+        expect(await sheet.refreshBudgetInputs(db, month)).toBe(0);
+        await Promise.all([
+          app.handlers[method]({ month }),
+          app.handlers[method]({ month: monthUtils.nextMonth(month) }),
+          app.handlers[method]({ month: monthUtils.addMonths(month, 2) }),
+        ]);
+        await sheet.waitOnSpreadsheet();
+        expect(sheet.getCellValue(sheetName, 'budget-planned')).toBe(13579);
+      });
+
+      it('does not let inactive budget rows overwrite the current monthly view', async () => {
+        await createAllBudgets();
+        const month = monthUtils.currentMonth();
+        const sheetName = monthUtils.sheetForMonth(month);
+        await setBudget({ category: 'planned', month, amount: 13579 });
+        await db.insert(otherTable, {
+          id: 'inactive-planned',
+          month: Number(month.replace('-', '')),
+          category: 'planned',
+          amount: 90000,
+        });
+        await sheet.waitOnSpreadsheet();
+        expect(sheet.getCellValue(sheetName, 'budget-planned')).toBe(13579);
+        expect(sheet.getCellValue(sheetName, 'group-budget-expenses')).toBe(
+          13579,
+        );
+      });
+
+      it('finishes restoring the selected mode before returning from its preference change', async () => {
+        await createAllBudgets();
+        const month = monthUtils.currentMonth();
+        await setBudget({ category: 'planned', month, amount: 13579 });
+        await db.insert(otherTable, {
+          id: 'other-planned',
+          month: Number(month.replace('-', '')),
+          category: 'planned',
+          amount: 24680,
+        });
+        const selected = budgetType === 'tracking' ? 'envelope' : 'tracking';
+        await db.update('preferences', { id: 'budgetType', value: selected });
+        await sheet.waitOnSpreadsheet();
+        expect(sheet.get().meta().budgetType).toBe(selected);
+        expect(
+          sheet.getCellValue(monthUtils.sheetForMonth(month), 'budget-planned'),
+        ).toBe(24680);
+        expect(
+          sheet.getCellValue(
+            monthUtils.sheetForMonth(month),
+            'group-budget-expenses',
+          ),
+        ).toBe(24680);
       });
 
       it('extends from saved allocations without rebuilding existing months', async () => {

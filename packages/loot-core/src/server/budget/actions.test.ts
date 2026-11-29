@@ -20,7 +20,9 @@ describe('copyUntilYearEnd', () => {
   beforeEach(global.emptyDatabase());
   afterEach(global.emptyDatabase());
 
-  async function setupDatabase() {
+  async function setupDatabase(
+    budgetType: 'envelope' | 'tracking' = 'envelope',
+  ) {
     await db.insertCategoryGroup({
       id: 'income-group',
       name: 'Income',
@@ -43,7 +45,12 @@ describe('copyUntilYearEnd', () => {
       cat_group: 'group1',
       is_income: 0,
     });
+    db.runQuery('INSERT INTO preferences (id, value) VALUES (?, ?)', [
+      'budgetType',
+      budgetType,
+    ]);
     await sheet.loadSpreadsheet(db);
+    sheet.get().meta().budgetType = budgetType;
     await budget.createBudget(['2024-01', '2024-02', '2024-03']);
   }
 
@@ -96,10 +103,7 @@ describe('copyUntilYearEnd', () => {
   });
 
   it('copies the current month budget to future months in tracking budget mode', async () => {
-    await setupDatabase();
-    db.runQuery(
-      `INSERT INTO preferences (id, value) VALUES ('budgetType', 'tracking')`,
-    );
+    await setupDatabase('tracking');
 
     await setBudget({ category: 'cat1', month: '2024-01', amount: 5000 });
     await setBudget({ category: 'cat1', month: '2024-02', amount: 1000 });

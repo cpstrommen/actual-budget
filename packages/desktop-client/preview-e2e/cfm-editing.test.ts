@@ -30,6 +30,9 @@ test('bulk classifications and modal annual/asset editors remain writable after 
     app.getByLabel('Savings: Restricted funds', { exact: true }),
   ).toBeChecked();
   await saveAll.last().click();
+  await expect(
+    app.getByText('Unsaved account changes: 2', { exact: true }),
+  ).toHaveCount(0);
   await expect(app.getByRole('alert')).toHaveCount(0);
   expect(
     await frame.evaluate(async () => {
@@ -49,6 +52,9 @@ test('bulk classifications and modal annual/asset editors remain writable after 
   await app.getByLabel('Checking: Restricted funds', { exact: true }).uncheck();
   await app.getByLabel('Savings: Restricted funds', { exact: true }).uncheck();
   await saveAll.first().click();
+  await expect(
+    app.getByText('Unsaved account changes: 2', { exact: true }),
+  ).toHaveCount(0);
   await expect(app.getByRole('alert')).toHaveCount(0);
   await sidebar.getByRole('link', { name: 'Assets', exact: true }).click();
   await app.getByRole('button', { name: 'Add asset', exact: true }).click();

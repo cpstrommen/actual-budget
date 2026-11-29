@@ -207,6 +207,8 @@ async function getBudgetBounds() {
 }
 
 async function envelopeBudgetMonth({ month }: { month: string }) {
+  await sheet.refreshBudgetInputs(db, month);
+  await sheet.waitOnSpreadsheet();
   const groups = await db.getCategoriesGrouped();
   const sheetName = monthUtils.sheetForMonth(month);
 
@@ -261,6 +263,8 @@ async function envelopeBudgetMonth({ month }: { month: string }) {
 }
 
 async function trackingBudgetMonth({ month }: { month: string }) {
+  await sheet.refreshBudgetInputs(db, month);
+  await sheet.waitOnSpreadsheet();
   const groups = await db.getCategoriesGrouped();
   const sheetName = monthUtils.sheetForMonth(month);
 

@@ -218,59 +218,96 @@ export async function reloadSpreadsheet(db): Promise<Spreadsheet> {
 }
 
 export async function loadUserBudgets(db: typeof DbModule): Promise<void> {
+  await refreshBudgetInputs(db);
+}
+
+/**
+ * Database rows are authoritative; a warm spreadsheet may still contain values
+ * from an older cache or the other budget mode. Only dirty changed input cells
+ * so their summaries and carryovers recompute without rebuilding the ledger.
+ */
+export async function refreshBudgetInputs(
+  db: typeof DbModule,
+  month?: string,
+): Promise<number> {
   const sheet = globalSheet;
-
-  // TODO: Clear out the cache here so make sure future loads of the app
-  // don't load any extra values that aren't set here
-
   const { value: budgetType = 'envelope' } =
     (await db.first<Pick<DbPreference, 'value'>>(
-      'SELECT value from preferences WHERE id = ?',
+      'SELECT value FROM preferences WHERE id = ?',
       ['budgetType'],
     )) ?? {};
-
   const table = budgetType === 'tracking' ? 'reflect_budgets' : 'zero_budgets';
-  const budgets = await db.all<DbReflectBudget | DbZeroBudget>(`
-      SELECT * FROM ${table} b
-      LEFT JOIN categories c ON c.id = b.category
-      WHERE c.tombstone = 0
-    `);
-
-  sheet.startTransaction();
-
-  try {
-    // Load all the budget amounts and carryover values
-    for (const budget of budgets) {
-      if (budget.month && budget.category) {
-        const sheetName = `budget${budget.month}`;
-        sheet.set(`${sheetName}!budget-${budget.category}`, budget.amount);
-        sheet.set(
-          `${sheetName}!carryover-${budget.category}`,
-          budget.carryover === 1 ? true : false,
-        );
-        sheet.set(`${sheetName}!goal-${budget.category}`, budget.goal);
-        sheet.set(
-          `${sheetName}!long-goal-${budget.category}`,
-          budget.long_goal,
-        );
-      }
-    }
-
-    // For zero-based budgets, load the buffered amounts
-    if (budgetType !== 'tracking') {
-      const budgetMonths = await db.all<DbZeroBudgetMonth>(
-        'SELECT * FROM zero_budget_months',
+  const dbMonth = month ? Number(month.replace('-', '')) : undefined;
+  const budgets = await db.all<DbReflectBudget | DbZeroBudget>(
+    `SELECT b.* FROM ${table} b
+      JOIN categories c ON c.id = b.category
+      WHERE c.tombstone = 0${month ? ' AND b.month = ?' : ''}`,
+    month ? [dbMonth] : [],
+  );
+  // Finish reads before starting the spreadsheet transaction: monthly prewarms
+  // can run concurrently, and no await should hold another one's transaction open.
+  const budgetMonths =
+    budgetType !== 'tracking'
+      ? await db.all<DbZeroBudgetMonth>(
+          `SELECT * FROM zero_budget_months${month ? ' WHERE id = ?' : ''}`,
+          month ? [dbMonth] : [],
+        )
+      : [];
+  const inputs = new Map<string, number | boolean | null>();
+  for (const budget of budgets) {
+    if (budget.month && budget.category) {
+      const prefix = `budget${budget.month}!`;
+      inputs.set(prefix + 'budget-' + budget.category, budget.amount ?? 0);
+      inputs.set(
+        prefix + 'carryover-' + budget.category,
+        budget.carryover === 1,
       );
-      for (const budgetMonth of budgetMonths) {
-        const sheetName = sheetForMonth(budgetMonth.id);
-        sheet.set(`${sheetName}!buffered`, budgetMonth.buffered);
+      inputs.set(prefix + 'goal-' + budget.category, budget.goal ?? null);
+      inputs.set(
+        prefix + 'long-goal-' + budget.category,
+        budget.long_goal ?? null,
+      );
+    }
+  }
+  for (const budgetMonth of budgetMonths) {
+    inputs.set(
+      sheetForMonth(budgetMonth.id) + '!buffered',
+      budgetMonth.buffered ?? 0,
+    );
+  }
+  // A missing allocation is zero, not a leftover cached allocation from the
+  // inactive mode. Leave derived cells intact; the graph recalculates dependents.
+  const prefix = month ? `budget${dbMonth}!` : 'budget';
+  for (const name of sheet.getNodes().keys()) {
+    if (!name.startsWith(prefix) || inputs.has(name)) continue;
+    const match = /^budget\d{6}!(budget|carryover|goal|long-goal)-.+$/.exec(
+      name,
+    );
+    if (match) {
+      inputs.set(
+        name,
+        match[1] === 'budget' ? 0 : match[1] === 'carryover' ? false : null,
+      );
+    } else if (
+      budgetType !== 'tracking' &&
+      /^budget\d{6}!buffered$/.test(name)
+    ) {
+      inputs.set(name, 0);
+    }
+  }
+  let changed = 0;
+  sheet.startTransaction();
+  try {
+    for (const [name, value] of inputs) {
+      if (sheet.getNodes().get(name)?.value !== value) {
+        sheet.set(name, value);
+        changed++;
       }
     }
   } finally {
-    // The query above runs inside the transaction, so a failure would
-    // otherwise leave it open and wedge the spreadsheet for the session.
     sheet.endTransaction();
   }
+  return changed;
 }
 
 export function getCell(sheet: string, name: string) {

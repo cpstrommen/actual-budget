@@ -289,10 +289,17 @@ export function triggerBudgetChanges(oldValues, newValues) {
       items.forEach(newValue => {
         const oldValue = old && old.get(newValue.id);
 
-        if (table === 'zero_budget_months') {
+        if (table === 'zero_budget_months' && budgetType === 'envelope') {
           handleBudgetMonthChange(newValue);
         } else if (table === 'zero_budgets' || table === 'reflect_budgets') {
-          handleBudgetChange(newValue);
+          // Both modes share spreadsheet cell names but retain separate rows.
+          // Syncing inactive-mode amounts must not overwrite the active view.
+          if (
+            table ===
+            (budgetType === 'tracking' ? 'reflect_budgets' : 'zero_budgets')
+          ) {
+            handleBudgetChange(newValue);
+          }
         } else if (table === 'transactions') {
           const changed = new Set(
             Object.keys(getChangedValues(oldValue || {}, newValue) || {}),
@@ -517,9 +524,10 @@ export async function setType(type) {
   });
 
   sheet.get().startCacheBarrier();
-  void sheet.loadUserBudgets(db);
-  const bounds = await createAllBudgets();
-  sheet.get().endCacheBarrier();
-
-  return bounds;
+  try {
+    await sheet.loadUserBudgets(db);
+    return await createAllBudgets();
+  } finally {
+    sheet.get().endCacheBarrier();
+  }
 }
