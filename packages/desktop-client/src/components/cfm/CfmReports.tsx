@@ -147,11 +147,14 @@ export function CfmReports({
   }
   async function download(
     report: CfmReportRun,
-    format: 'html' | 'csv' | 'json',
+    format: 'html' | 'csv' | 'json' | 'pdf',
   ) {
     try {
       const documents = getReportDocuments(report);
-      const bytes = new TextEncoder().encode(documents[format]);
+      const bytes =
+        format === 'pdf'
+          ? await (await import('./reportPdf')).renderReportPdf(report)
+          : new TextEncoder().encode(documents[format]);
       const filename = `${report.asOf}-${report.name.replace(/[^a-zA-Z0-9_-]+/g, '-')}.${format}`;
       await window.Actual.saveFile(
         Buffer.from(bytes),
@@ -627,8 +630,8 @@ export function CfmReports({
               <Cell>{record.data.createdAt}</Cell>
               <Cell>
                 {(
-                  ['html', 'csv', 'json'] satisfies Array<
-                    'html' | 'csv' | 'json'
+                  ['html', 'csv', 'json', 'pdf'] satisfies Array<
+                    'html' | 'csv' | 'json' | 'pdf'
                   >
                 ).map(format => (
                   <Action

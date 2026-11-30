@@ -5,6 +5,7 @@ import { Button } from '@actual-app/components/button';
 import {
   buildBalanceSheet,
   getAccountBalances,
+  getCfmRecords,
 } from '@actual-app/core/shared/cfm';
 import type {
   CfmAccountKind,
@@ -76,6 +77,7 @@ export function CfmOverview({
     .filter(isClassification)
     .map(record => record.data);
   const sheet = buildBalanceSheet({
+    assets: getCfmRecords(state.records, 'asset').map(item => item.data),
     accounts: state.accounts,
     transactions: state.transactions,
     classifications,

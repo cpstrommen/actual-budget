@@ -1375,10 +1375,24 @@ export function buildBalanceSheet(input: {
   classifications: CfmAccountClassification[];
   asOf: string;
   currency: string;
+  assets?: CfmAsset[];
 }): CfmBalanceSheet {
+  const balances = getAccountBalances(input.transactions, input.asOf);
+  for (const asset of input.assets ?? []) {
+    const account = input.accounts.find(item => item.id === asset.accountId);
+    if (
+      account?.offbudget &&
+      !account.closed &&
+      !['manual', 'source-average'].includes(
+        valueAsset(asset, input.asOf).method,
+      )
+    ) {
+      balances[asset.accountId] = valueAsset(asset, input.asOf).value;
+    }
+  }
   return createBalanceSheet(
     input.accounts,
-    getAccountBalances(input.transactions, input.asOf),
+    balances,
     input.classifications,
     input.asOf,
     input.currency,

@@ -445,17 +445,24 @@ test('scheduled realization does not compound a simple-rate policy or rewrite hi
       .investment,
   ).toBe(122400);
   const current = (await getState()).records.find(row => row.id === asset.id)!;
-  await expect(
-    saveRecord({
-      record: {
-        ...current,
-        data: {
-          ...current.data,
-          policy: { method: 'manual', effectiveDate: '2026-01-01' },
-        },
+  const corrected = await saveRecord({
+    record: {
+      ...current,
+      data: {
+        ...current.data,
+        policy: { method: 'manual', effectiveDate: '2026-01-01' },
       },
-    }),
-  ).rejects.toThrow('later effective');
+    },
+  });
+  expect(corrected.data.policyHistory).toEqual([]);
+  expect(
+    (await getState()).records.some(
+      row =>
+        row.kind === 'audit' &&
+        row.data.recordId === asset.id &&
+        row.data.before,
+    ),
+  ).toBe(true);
 });
 
 test('every report section materializes and an archive survives subsequent ledger and template edits', async () => {

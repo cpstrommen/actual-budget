@@ -338,7 +338,7 @@ async function saveRecordInState(
       }
       if (
         JSON.stringify(old.data.policy) !== JSON.stringify(typed.data.policy) &&
-        typed.data.policy.effectiveDate <= old.data.policy.effectiveDate &&
+        typed.data.policy.effectiveDate < old.data.policy.effectiveDate &&
         !typed.data.policyRestatementReason?.trim()
       ) {
         throw new Error(
@@ -359,7 +359,10 @@ async function saveRecordInState(
       typed.data.policyHistory =
         JSON.stringify(old.data.policy) === JSON.stringify(typed.data.policy)
           ? old.data.policyHistory
-          : [...(old.data.policyHistory || []), old.data.policy];
+          : [...(old.data.policyHistory || []), old.data.policy].filter(
+              policy =>
+                policy.effectiveDate !== typed.data.policy.effectiveDate,
+            );
     }
     if (
       !old &&

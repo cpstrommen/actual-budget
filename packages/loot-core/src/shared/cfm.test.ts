@@ -883,3 +883,31 @@ it('substitutes modeled asset values once in account, group and overall totals',
     getAssetDisplayBalance([{ ...values[0], ledgerBalance: 60000 }], 200000),
   ).toBe(200000);
 });
+
+it('values modeled assets once on a dated balance sheet and preserves historical cost', () => {
+  const accounts = [{ id: 'car', name: 'Car', offbudget: true, closed: false }];
+  const transactions = [
+    { id: 'opening-car', account: 'car', date: '2026-01-01', amount: 120000 },
+  ];
+  const input = {
+    accounts,
+    transactions,
+    classifications: [
+      {
+        ...classification,
+        accountId: 'car',
+        kind: 'asset' as const,
+        isLiquid: false,
+      },
+    ],
+    currency,
+    assets: [car],
+  };
+  expect(buildBalanceSheet({ ...input, asOf: '2026-01-01' }).netEquity).toBe(
+    120000,
+  );
+  expect(buildBalanceSheet({ ...input, asOf: '2026-07-01' }).netEquity).toBe(
+    60000,
+  );
+  expect(transactions[0].amount).toBe(120000);
+});

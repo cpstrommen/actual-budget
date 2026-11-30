@@ -8,6 +8,7 @@ import {
   cfmBankSyncTimestamp,
   getAccountBalances,
   getAnnualPlanPerformance,
+  getAnnualPlanSeries,
   getCfmRecords,
   getObligationStatus,
   projectLiquidity,
@@ -232,6 +233,7 @@ function materialize(
       }));
   if (definition.type === 'balance-sheet') {
     const sheet = buildBalanceSheet({
+      assets: getCfmRecords(state.records, 'asset').map(item => item.data),
       accounts: selectedAccounts,
       transactions: state.transactions,
       classifications,
@@ -258,8 +260,44 @@ function materialize(
     };
   }
   if (definition.type === 'annual-plan') {
+    const plans = getCfmRecords(state.records, 'annual-plan')
+      .map(item => item.data)
+      .filter(
+        plan =>
+          plan.year === Number(period.asOf.slice(0, 4)) &&
+          (!definition.categoryIds?.length ||
+            definition.categoryIds.includes(plan.categoryId)),
+      );
+    const charts = [undefined, ...plans.map(plan => plan.categoryId)].map(
+      categoryId => ({
+        id: base.id + ':' + (categoryId ?? 'all'),
+        type: 'chart' as const,
+        title: categoryId
+          ? (state.categories.find(item => item.id === categoryId)?.name ??
+            categoryId)
+          : 'All Planned Categories',
+        columns: [
+          column('month', 'Month'),
+          column('expected', 'Planned', 'money'),
+          column('actual', 'Actual', 'money'),
+        ],
+        rows: getAnnualPlanSeries(
+          plans,
+          selectedTransactions,
+          Number(period.asOf.slice(0, 4)),
+          period.asOf,
+          categoryId,
+        ),
+        chart: {
+          kind: 'line' as const,
+          xKey: 'month',
+          valueKeys: ['expected', 'actual'],
+        },
+      }),
+    );
     return {
       ...base,
+      charts,
       columns: [
         column('category', 'Category'),
         column('annualAmount', 'Annual plan', 'money'),

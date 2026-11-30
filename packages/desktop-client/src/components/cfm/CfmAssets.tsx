@@ -208,10 +208,9 @@ export function CfmAssets({
           : {}),
         ...(editing
           ? {
-              policyHistory: [
-                ...(editing.data.policyHistory ?? []),
-                editing.data.policy,
-              ],
+              policyHistory: editing.data.policyHistory?.filter(
+                item => item.effectiveDate !== policy.effectiveDate,
+              ),
               observations: editing.data.observations ?? [],
               valuationSources: editing.data.valuationSources,
             }
